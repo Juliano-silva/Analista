@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mapa de Projetos — Mini Mundinhos</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">✦</span>
+        <div>
+          <h1>Meus Mini Mundinhos</h1>
+          <p>Um mapa vivo dos projetos e suas conexões</p>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i class="dot dot-neo"></i> Neo</span>
+        <span><i class="dot dot-aom"></i> AOM</span>
+        <span><i class="dot dot-pessoal"></i> Pessoal</span>
+      </div>
+    </header>
+
+    <main class="board" id="board">
+      <svg class="wires" id="wires" aria-hidden="true"></svg>
+
+      <section class="cluster cluster-neo" data-cluster="neo">
+        <h2 class="cluster-title">Neo Projetos</h2>
+        <div class="nodes" id="nodes-neo"></div>
+      </section>
+
+      <section class="cluster cluster-aom" data-cluster="aom">
+        <h2 class="cluster-title">AOM Projetos</h2>
+        <div class="nodes" id="nodes-aom"></div>
+      </section>
+
+      <section class="cluster cluster-pessoal" data-cluster="pessoal">
+        <h2 class="cluster-title">Pessoal</h2>
+        <div class="nodes" id="nodes-pessoal"></div>
+      </section>
+    </main>
+
+    <aside class="inspector" id="inspector">
+      <div class="inspector-empty">Clique em um mundinho para ver detalhes</div>
+    </aside>
+  </div>
+
+  <script>window.PASTAS_NEO = {{ itens | tojson }};</script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

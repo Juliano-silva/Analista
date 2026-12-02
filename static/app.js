@@ -1,127 +1,406 @@
-const projects = [
-  { id: "neoapi",        group: "neo",     name: "NeoAPI",          icon: "🔌", meta: "Node · API central",        desc: "API central que serve os demais módulos Neo." },
-  { id: "neopedido",     group: "neo",     name: "NeoPedido",       icon: "📦", meta: "Flask · Pedidos",            desc: "Gestão e automação de pedidos." },
-  { id: "neocotacao",    group: "neo",     name: "NeoCotacao",      icon: "💱", meta: "React · Cotações",           desc: "Interface de cotações e acompanhamento." },
-  { id: "neocatalogo",   group: "neo",     name: "NeoCatalogo",     icon: "📚", meta: "Python · Catálogo",          desc: "Catálogo de produtos com painel web." },
-  { id: "neotrello",     group: "neo",     name: "NeoTrello",       icon: "🗂️", meta: "Python · Fluxos",            desc: "Quadro de tarefas e integrações." },
-  { id: "neoautomation", group: "neo",     name: "NeoAutomation",   icon: "🤖", meta: "Python · Robôs",             desc: "Automações e rotinas recorrentes." },
-  { id: "neobanco",      group: "neo",     name: "NeoBanco",        icon: "🏦", meta: "Docker · Financeiro",        desc: "Serviços financeiros e conciliação." },
-  { id: "neorh",         group: "neo",     name: "NeoRH",           icon: "🧑‍💼", meta: "Electron · Recursos",   desc: "Gestão de recursos humanos." },
-  { id: "neocoreal",     group: "neo",     name: "NeoCoreal",       icon: "🖥️", meta: "Python · Desktop",          desc: "Aplicação desktop compacta." },
-  { id: "aom",           group: "aom",     name: "AOM",             icon: "📊", meta: "Python · Sincronização",     desc: "Sincronização e relatórios AOM." },
-  { id: "tnt",           group: "aom",     name: "TNT",             icon: "🚚", meta: "Back + Front · Logística",   desc: "Portal logístico TNT (back e front)." },
-  { id: "analista",      group: "pessoal", name: "Analista",        icon: "🔍", meta: "Flask · Análises",           desc: "Este app — ferramenta pessoal de análise." },
-  { id: "gerador",       group: "pessoal", name: "Gerador JSON",    icon: "🧩", meta: "TypeScript · Utilitário",    desc: "Gera JSON por entidade a partir de texto." },
-];
+const worldsView = document.getElementById("worlds-view");
+const libraryView = document.getElementById("library-view");
+const worldDetail = document.getElementById("world-detail");
+const worldGrid = document.getElementById("world-grid");
+const libraryGrid = document.getElementById("library-grid");
+const worldCanvas = document.getElementById("world-canvas");
+const worldWires = document.getElementById("world-wires");
+const worldInspector = document.getElementById("world-inspector");
+const worldDialog = document.getElementById("world-dialog");
+const folderDialog = document.getElementById("folder-dialog");
 
-const links = [
-  ["neoapi", "neopedido"], ["neoapi", "neocotacao"], ["neoapi", "neocatalogo"],
-  ["neoapi", "neotrello"], ["neopedido", "neocotacao"], ["neopedido", "neoautomation"],
-  ["neopedido", "neobanco"], ["neotrello", "neoautomation"], ["neoautomation", "neocoreal"],
-  ["neobanco", "neorh"], ["neocatalogo", "neocoreal"], ["tnt", "aom"],
-  ["neopedido", "aom"], ["neoautomation", "aom"], ["gerador", "analista"],
-  ["gerador", "neoapi"], ["analista", "neorh"],
-];
+let worlds = [];
+let currentWorld = null;
+let selectedNodeId = null;
+let selectedLinkKey = null;
+let linkingFrom = null;
+let connectionMode = false;
+const DEFAULT_LINK_COLOR = "#657087";
+const DEFAULT_NODE_COLOR = "#171d2a";
 
-const nodesRoot = {
-  neo: document.getElementById("nodes-neo"),
-  aom: document.getElementById("nodes-aom"),
-  pessoal: document.getElementById("nodes-pessoal"),
-};
-
-const board = document.getElementById("board");
-const svg = document.getElementById("wires");
-const inspector = document.getElementById("inspector");
-const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
-const elements = {};
-let selected = null;
-
-for (const p of projects) {
-  const el = document.createElement("div");
-  el.className = "node";
-  el.dataset.id = p.id;
-  el.dataset.group = p.group;
-  el.innerHTML = `
-    <div class="node-icon">${p.icon}</div>
-    <div class="node-body">
-      <div class="node-name">${p.name}</div>
-      <div class="node-meta">${p.meta}</div>
-    </div>
-    <span class="node-port"></span>`;
-  el.addEventListener("click", () => select(p.id));
-  nodesRoot[p.group].appendChild(el);
-  elements[p.id] = el;
+function linkKey(aId, bId) {
+  return [aId, bId].sort().join("|");
 }
 
-function pathBetween(a, b, boardRect) {
-  const ra = a.getBoundingClientRect();
-  const rb = b.getBoundingClientRect();
-  const x1 = ra.right - boardRect.left;
-  const y1 = ra.top + ra.height / 2 - boardRect.top;
-  const x2 = rb.left - boardRect.left;
-  const y2 = rb.top + rb.height / 2 - boardRect.top;
-  const dx = Math.max(24, Math.abs(x2 - x1) * 0.45);
-  if (x2 >= x1) {
-    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-  }
-  const midY = (y1 + y2) / 2;
-  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x1 + dx} ${midY}, ${x1} ${midY} C ${x1 - dx} ${midY}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+function escapeHtml(value) {
+  const span = document.createElement("span");
+  span.textContent = String(value ?? "");
+  return span.innerHTML;
 }
 
-function drawWires() {
-  const r = board.getBoundingClientRect();
-  svg.setAttribute("viewBox", `0 0 ${r.width} ${r.height}`);
-  svg.innerHTML = "";
-  for (const [a, b] of links) {
-    if (!elements[a] || !elements[b]) continue;
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", pathBetween(elements[a], elements[b], r));
-    path.dataset.a = a;
-    path.dataset.b = b;
-    if (selected && (a === selected || b === selected)) path.classList.add("active");
-    svg.appendChild(path);
-  }
+function showView(view) {
+  worldsView.classList.toggle("hidden", view !== "worlds");
+  libraryView.classList.toggle("hidden", view !== "library");
+  worldDetail.classList.toggle("hidden", view !== "detail");
+  document.getElementById("tab-worlds").classList.toggle("active", view === "worlds");
+  document.getElementById("tab-library").classList.toggle("active", view === "library");
 }
 
-function neighbors(id) {
-  const out = new Set();
-  for (const [a, b] of links) {
-    if (a === id) out.add(b);
-    if (b === id) out.add(a);
-  }
-  return [...out];
+async function loadWorlds() {
+  const response = await fetch("/api/worlds");
+  worlds = await response.json();
+  renderWorldCards();
 }
 
-function select(id) {
-  selected = selected === id ? null : id;
-  for (const [key, el] of Object.entries(elements)) {
-    el.classList.toggle("selected", key === selected);
-    el.classList.toggle("related", !!selected && neighbors(selected).includes(key));
-  }
-  drawWires();
-  renderInspector();
-}
-
-function renderInspector() {
-  if (!selected) {
-    inspector.innerHTML = '<div class="inspector-empty">Clique em um mundinho para ver detalhes</div>';
+function renderWorldCards() {
+  if (!worlds.length) {
+    worldGrid.innerHTML = `
+      <div class="empty-state">
+        <div><strong>Nenhum mundo criado</strong><br><small>Use “Novo mundo” para começar.</small></div>
+      </div>`;
     return;
   }
-  const p = byId[selected];
-  const near = neighbors(selected).map((id) => byId[id]).filter(Boolean);
-  inspector.innerHTML = `
-    <div class="node-icon" style="margin-bottom:14px">${p.icon}</div>
-    <h3>${p.name}</h3>
-    <span class="tag">${p.group}</span>
-    <div class="desc">${p.desc}</div>
-    <h4>Conexões (${near.length})</h4>
-    ${near.map((n) => `<div class="conn-item" data-id="${n.id}"><span class="conn-arrow">↔</span>${n.icon} ${n.name}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
-  `;
-  inspector.querySelectorAll(".conn-item").forEach((item) => {
-    item.addEventListener("click", () => select(item.dataset.id));
+
+  worldGrid.innerHTML = worlds.map((world) => {
+    const nodes = Array.isArray(world.nodes) ? world.nodes.length : 0;
+    const links = Array.isArray(world.links) ? world.links.length : 0;
+    return `
+      <button class="world-card" type="button" data-world-id="${escapeHtml(world.id)}">
+        <span class="world-icon">${escapeHtml(world.icon || "🌍")}</span>
+        <h3>${escapeHtml(world.name)}</h3>
+        <p>${escapeHtml(world.description || "Sem descrição")}</p>
+        <footer><span>${nodes} pontos</span><span>${links} conexões</span></footer>
+      </button>`;
+  }).join("");
+
+  worldGrid.querySelectorAll(".world-card").forEach((card) => {
+    card.addEventListener("click", () => openWorld(card.dataset.worldId));
   });
 }
 
-window.addEventListener("resize", drawWires);
-document.fonts?.ready.then(drawWires);
-drawWires();
+function renderLibrary() {
+  const labels = { neo: "Neo Projetos", aom: "AOM Projetos", pessoal: "Pessoal" };
+  libraryGrid.innerHTML = Object.entries(window.LIBRARIES || {}).map(([key, items]) => `
+    <section class="library-card">
+      <h3>${labels[key] || key}</h3>
+      <div class="library-items">
+        ${(items || []).map((item) => `<div class="library-item"><span>${item.endsWith(".") ? "📄" : "📁"}</span><span>${escapeHtml(item)}</span></div>`).join("") || '<div class="inspector-empty">Pasta vazia ou não encontrada</div>'}
+      </div>
+    </section>`).join("");
+}
+
+async function createWorld(event) {
+  event.preventDefault();
+  const name = document.getElementById("world-name").value.trim();
+  if (!name) return;
+  const response = await fetch("/api/worlds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name,
+      icon: document.getElementById("world-icon").value.trim() || "🌍",
+      description: document.getElementById("world-description").value.trim(),
+      nodes: [],
+      links: [],
+      notes: [],
+      folders: [],
+    }),
+  });
+  if (!response.ok) return;
+  const world = await response.json();
+  worlds.push(world);
+  renderWorldCards();
+  worldDialog.close();
+  document.getElementById("world-form").reset();
+  openWorld(world.id);
+}
+
+function openWorld(id) {
+  currentWorld = worlds.find((world) => world.id === id);
+  if (!currentWorld) return;
+  selectedNodeId = null;
+  selectedLinkKey = null;
+  linkingFrom = null;
+  connectionMode = false;
+  document.getElementById("detail-title").textContent = currentWorld.name;
+  showView("detail");
+  renderWorldCanvas();
+}
+
+function nodePosition(nodesLength) {
+  const gap = 190;
+  return {
+    x: 50 + ((nodesLength * gap) % 520),
+    y: 50 + (Math.floor(nodesLength / 3) * 130),
+  };
+}
+
+function addNode(type, name, extra = {}) {
+  const position = nodePosition(currentWorld.nodes.length);
+  currentWorld.nodes.push({
+    id: crypto.randomUUID(),
+    type,
+    name,
+    x: position.x,
+    y: position.y,
+    ...extra,
+  });
+  saveCurrentWorld();
+  renderWorldCanvas();
+}
+
+async function saveCurrentWorld() {
+  await fetch(`/api/worlds/${currentWorld.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(currentWorld),
+  });
+}
+
+function renderWorldCanvas() {
+  currentWorld.nodes = Array.isArray(currentWorld.nodes) ? currentWorld.nodes : [];
+  currentWorld.links = Array.isArray(currentWorld.links) ? currentWorld.links : [];
+  worldCanvas.querySelectorAll(".world-node").forEach((node) => node.remove());
+
+  for (const node of currentWorld.nodes) {
+    const el = document.createElement("div");
+    el.className = "world-node";
+    el.dataset.id = node.id;
+    el.style.left = `${node.x}px`;
+    el.style.top = `${node.y}px`;
+    el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
+    el.classList.toggle("selected", node.id === selectedNodeId);
+    el.classList.toggle("linking", node.id === linkingFrom);
+    el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
+    el.innerHTML = `
+      <span class="world-node-icon">${node.type === "folder" ? "📁" : "📝"}</span>
+      <span class="world-node-name"><small class="world-node-type">${node.type === "folder" ? "Pasta" : "Nota"}</small>${escapeHtml(node.name)}</span>
+      <button class="node-connect" type="button" aria-label="Conectar ${escapeHtml(node.name)}">${connectionMode && node.id === linkingFrom ? "Selecionado" : "Conectar"}</button>`;
+    el.addEventListener("pointerdown", startDrag);
+    el.addEventListener("click", () => handleNodeClick(node.id));
+    const connectButton = el.querySelector(".node-connect");
+    connectButton.addEventListener("pointerdown", (event) => event.stopPropagation());
+    connectButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      startConnectionAt(node.id);
+    });
+    worldCanvas.appendChild(el);
+  }
+  drawWorldWires();
+  renderInspector();
+}
+
+function handleNodeClick(id) {
+  selectedNodeId = id;
+  selectedLinkKey = null;
+  if (!connectionMode) {
+    linkingFrom = null;
+  } else if (!linkingFrom) {
+    linkingFrom = id;
+  } else if (linkingFrom !== id) {
+    const key = linkKey(linkingFrom, id);
+    const exists = currentWorld.links.some((link) => linkKey(link[0], link[1]) === key);
+    if (!exists) currentWorld.links.push([linkingFrom, id, DEFAULT_LINK_COLOR]);
+    selectedLinkKey = key;
+    linkingFrom = null;
+    connectionMode = false;
+    saveCurrentWorld();
+  } else if (linkingFrom === id) {
+    linkingFrom = null;
+  }
+  renderWorldCanvas();
+}
+
+function startConnectionAt(id) {
+  if (connectionMode && linkingFrom && linkingFrom !== id) {
+    handleNodeClick(id);
+    return;
+  }
+  if (connectionMode && linkingFrom === id) {
+    connectionMode = false;
+    linkingFrom = null;
+  } else {
+    connectionMode = true;
+    linkingFrom = id;
+  }
+  selectedNodeId = id;
+  selectedLinkKey = null;
+  renderWorldCanvas();
+}
+
+function drawWorldWires() {
+  const canvasRect = worldCanvas.getBoundingClientRect();
+  worldWires.setAttribute("viewBox", `0 0 ${canvasRect.width} ${canvasRect.height}`);
+  worldWires.innerHTML = "";
+  for (const link of currentWorld.links) {
+    const [aId, bId] = link;
+    const a = worldCanvas.querySelector(`[data-id="${CSS.escape(aId)}"]`);
+    const b = worldCanvas.querySelector(`[data-id="${CSS.escape(bId)}"]`);
+    if (!a || !b) continue;
+    const ar = a.getBoundingClientRect();
+    const br = b.getBoundingClientRect();
+    const x1 = ar.left + ar.width / 2 - canvasRect.left;
+    const y1 = ar.top + ar.height / 2 - canvasRect.top;
+    const x2 = br.left + br.width / 2 - canvasRect.left;
+    const y2 = br.top + br.height / 2 - canvasRect.top;
+    const dx = Math.abs(x2 - x1) * 0.45;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+    const key = linkKey(aId, bId);
+    path.style.stroke = /^#[0-9a-f]{6}$/i.test(link[2] || "") ? link[2] : DEFAULT_LINK_COLOR;
+    if (key === selectedLinkKey) path.classList.add("wire-selected");
+    path.addEventListener("click", (event) => {
+      event.stopPropagation();
+      selectedLinkKey = key;
+      selectedNodeId = null;
+      linkingFrom = null;
+      connectionMode = false;
+      renderWorldCanvas();
+    });
+    worldWires.appendChild(path);
+  }
+}
+
+function renderInspector() {
+  if (selectedLinkKey) {
+    const link = currentWorld.links.find((item) => linkKey(item[0], item[1]) === selectedLinkKey);
+    if (link) {
+      const a = currentWorld.nodes.find((item) => item.id === link[0]);
+      const b = currentWorld.nodes.find((item) => item.id === link[1]);
+      worldInspector.innerHTML = `
+        <span class="world-node-type">Conexão</span>
+        <h3>${escapeHtml(a?.name || "Ponto")} ↔ ${escapeHtml(b?.name || "Ponto")}</h3>
+        <label class="color-control" for="link-color">Cor da linha
+          <input id="link-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(link[2] || "") ? link[2] : DEFAULT_LINK_COLOR}">
+        </label>
+        <p>Clique em outra linha para alterar a cor dela.</p>
+        <button class="btn btn-danger" id="btn-remove-link" type="button">Remover conexão</button>`;
+      document.getElementById("link-color").addEventListener("input", (event) => {
+        link[2] = event.target.value;
+        drawWorldWires();
+      });
+      document.getElementById("link-color").addEventListener("change", saveCurrentWorld);
+      document.getElementById("btn-remove-link").addEventListener("click", () => {
+        currentWorld.links = currentWorld.links.filter((item) => item !== link);
+        selectedLinkKey = null;
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+      return;
+    }
+    selectedLinkKey = null;
+  }
+
+  if (connectionMode) {
+    worldInspector.innerHTML = `<div class="inspector-empty">${linkingFrom ? "Ponto inicial selecionado. Clique em outro ponto para concluir a conexão." : "Clique em dois pontos para conectá-los."}</div>`;
+    return;
+  }
+
+  const node = currentWorld.nodes.find((item) => item.id === selectedNodeId);
+  if (!node) {
+    worldInspector.innerHTML = '<div class="inspector-empty">Clique em um ponto para ver seus detalhes.<br><br>Use “Conectar” no card de origem e depois no card de destino.<br><br>Clique em uma linha para trocar sua cor.</div>';
+    return;
+  }
+  const connections = currentWorld.links
+    .filter((link) => link.includes(node.id))
+    .map((link) => link.find((id) => id !== node.id))
+    .map((id) => currentWorld.nodes.find((item) => item.id === id))
+    .filter(Boolean);
+
+  worldInspector.innerHTML = `
+    <span class="world-node-type">${node.type === "folder" ? "Pasta" : "Nota"}</span>
+    <h3 contenteditable="true" id="inspector-name">${escapeHtml(node.name)}</h3>
+    <label class="color-control" for="node-color">Fundo do card
+      <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
+    </label>
+    ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
+    <h4>Conexões (${connections.length})</h4>
+    ${connections.map((item) => `<div class="inspector-row">${item.type === "folder" ? "📁" : "📝"} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
+    <button class="btn btn-danger" id="btn-remove-node" type="button" style="margin-top:16px">Remover ponto</button>`;
+
+  document.getElementById("inspector-name").addEventListener("blur", (event) => {
+    node.name = event.target.textContent.trim() || node.name;
+    saveCurrentWorld();
+    renderWorldCanvas();
+  });
+  document.getElementById("node-color").addEventListener("input", (event) => {
+    node.color = event.target.value;
+    const card = worldCanvas.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+    if (card) card.style.backgroundColor = node.color;
+  });
+  document.getElementById("node-color").addEventListener("change", saveCurrentWorld);
+  document.getElementById("btn-remove-node").addEventListener("click", () => {
+    currentWorld.nodes = currentWorld.nodes.filter((item) => item.id !== node.id);
+    currentWorld.links = currentWorld.links.filter((link) => !link.includes(node.id));
+    selectedNodeId = null;
+    linkingFrom = null;
+    saveCurrentWorld();
+    renderWorldCanvas();
+  });
+}
+
+function startDrag(event) {
+  const el = event.currentTarget;
+  const id = el.dataset.id;
+  const node = currentWorld.nodes.find((item) => item.id === id);
+  const canvasRect = worldCanvas.getBoundingClientRect();
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const originX = node.x;
+  const originY = node.y;
+  el.setPointerCapture(event.pointerId);
+  let moved = false;
+
+  const move = (moveEvent) => {
+    moved = true;
+    node.x = Math.max(0, Math.min(canvasRect.width - el.offsetWidth, originX + moveEvent.clientX - startX));
+    node.y = Math.max(0, Math.min(canvasRect.height - el.offsetHeight, originY + moveEvent.clientY - startY));
+    el.style.left = `${node.x}px`;
+    el.style.top = `${node.y}px`;
+    drawWorldWires();
+  };
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    if (moved) saveCurrentWorld();
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+}
+
+async function deleteCurrentWorld() {
+  if (!confirm(`Excluir o mundo “${currentWorld.name}”?`)) return;
+  await fetch(`/api/worlds/${currentWorld.id}`, { method: "DELETE" });
+  worlds = worlds.filter((world) => world.id !== currentWorld.id);
+  currentWorld = null;
+  renderWorldCards();
+  showView("worlds");
+}
+
+function populateFolderOptions(libraryKey) {
+  const select = document.getElementById("folder-name");
+  const items = (window.LIBRARIES[libraryKey] || []).filter((item) => item && item !== "." && item !== "..");
+  select.innerHTML = items.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("");
+  select.disabled = items.length === 0;
+}
+
+document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
+document.getElementById("tab-library").addEventListener("click", () => showView("library"));
+document.getElementById("btn-new-world").addEventListener("click", () => worldDialog.showModal());
+document.getElementById("btn-cancel-world").addEventListener("click", () => worldDialog.close());
+document.getElementById("world-form").addEventListener("submit", createWorld);
+document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
+document.getElementById("btn-add-note").addEventListener("click", () => {
+  const name = prompt("Texto da nota:");
+  if (name?.trim()) addNode("note", name.trim());
+});
+document.getElementById("btn-add-folder").addEventListener("click", () => {
+  const librarySelect = document.getElementById("folder-library");
+  populateFolderOptions(librarySelect.value);
+  folderDialog.showModal();
+});
+document.getElementById("folder-library").addEventListener("change", (event) => populateFolderOptions(event.target.value));
+document.getElementById("btn-cancel-folder").addEventListener("click", () => folderDialog.close());
+document.getElementById("folder-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const librarySelect = document.getElementById("folder-library");
+  const folderSelect = document.getElementById("folder-name");
+  if (folderSelect.value) {
+    addNode("folder", folderSelect.value, { library: librarySelect.options[librarySelect.selectedIndex].text });
+  }
+  folderDialog.close();
+});
+window.addEventListener("resize", () => currentWorld && drawWorldWires());
+
+renderLibrary();
+loadWorlds();

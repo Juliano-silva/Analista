@@ -7,47 +7,101 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <div class="app">
+  <div class="app worlds-app">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">✦</span>
         <div>
           <h1>Meus Mini Mundinhos</h1>
-          <p>Um mapa vivo dos projetos e suas conexões</p>
+          <p>Mapas vivos de projetos, notas e arquivos</p>
         </div>
       </div>
-      <div class="legend">
-        <span><i class="dot dot-neo"></i> Neo</span>
-        <span><i class="dot dot-aom"></i> AOM</span>
-        <span><i class="dot dot-pessoal"></i> Pessoal</span>
-      </div>
+      <nav class="tabs" aria-label="Navegação principal">
+        <button class="tab active" id="tab-worlds" type="button">Mundos</button>
+        <button class="tab" id="tab-library" type="button">Biblioteca</button>
+      </nav>
+      <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
     </header>
 
-    <main class="board" id="board">
-      <svg class="wires" id="wires" aria-hidden="true"></svg>
-
-      <section class="cluster cluster-neo" data-cluster="neo">
-        <h2 class="cluster-title">Neo Projetos</h2>
-        <div class="nodes" id="nodes-neo"></div>
+    <main class="main-area">
+      <section class="worlds-view" id="worlds-view">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">Área principal</span>
+            <h2>Todos os mundos</h2>
+          </div>
+        </div>
+        <div class="world-grid" id="world-grid"></div>
       </section>
 
-      <section class="cluster cluster-aom" data-cluster="aom">
-        <h2 class="cluster-title">AOM Projetos</h2>
-        <div class="nodes" id="nodes-aom"></div>
+      <section class="library-view hidden" id="library-view">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">Arquivos</span>
+            <h2>Biblioteca</h2>
+          </div>
+        </div>
+        <div class="library-grid" id="library-grid"></div>
       </section>
 
-      <section class="cluster cluster-pessoal" data-cluster="pessoal">
-        <h2 class="cluster-title">Pessoal</h2>
-        <div class="nodes" id="nodes-pessoal"></div>
+      <section class="world-detail hidden" id="world-detail">
+        <div class="detail-toolbar">
+          <div>
+            <span class="eyebrow">Mundo ativo</span>
+            <h2 id="detail-title"></h2>
+          </div>
+          <div class="detail-actions">
+            <button class="btn" id="btn-add-note" type="button">+ Nota</button>
+            <button class="btn" id="btn-add-folder" type="button">+ Pasta</button>
+            <button class="btn btn-danger" id="btn-delete-world" type="button">Excluir</button>
+          </div>
+        </div>
+        <div class="detail-layout">
+          <div class="canvas" id="world-canvas">
+            <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
+          </div>
+          <aside class="world-inspector" id="world-inspector">
+            <div class="inspector-empty">Clique em um ponto para ver seus detalhes</div>
+          </aside>
+        </div>
       </section>
     </main>
 
-    <aside class="inspector" id="inspector">
-      <div class="inspector-empty">Clique em um mundinho para ver detalhes</div>
-    </aside>
+    <dialog id="world-dialog">
+      <form id="world-form" method="dialog">
+        <h2>Criar novo mundo</h2>
+        <label>Nome<input type="text" id="world-name" required maxlength="60" placeholder="Ex.: Projeto Aurora"></label>
+        <label>Ícone<input type="text" id="world-icon" maxlength="3" value="🌍"></label>
+        <label>Descrição<textarea id="world-description" rows="3" placeholder="Sobre o que é este mundo?"></textarea></label>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="btn-cancel-world" type="button">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Criar mundo</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="folder-dialog">
+      <form id="folder-form" method="dialog">
+        <h2>Adicionar pasta</h2>
+        <label>Biblioteca
+          <select id="folder-library">
+            <option value="neo">Neo Projetos</option>
+            <option value="aom">AOM Projetos</option>
+            <option value="pessoal">Pessoal</option>
+          </select>
+        </label>
+        <label>Pasta
+          <select id="folder-name" required></select>
+        </label>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="btn-cancel-folder" type="button">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Adicionar pasta</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 
-  <script>window.PASTAS_NEO = {{ itens | tojson }};</script>
+  <script>window.LIBRARIES = {{ libraries | tojson }};</script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

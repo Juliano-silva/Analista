@@ -8,6 +8,8 @@ const worldWires = document.getElementById("world-wires");
 const worldInspector = document.getElementById("world-inspector");
 const worldDialog = document.getElementById("world-dialog");
 const folderDialog = document.getElementById("folder-dialog");
+const buttonAddFolder = document.getElementById("btn-new-folder");
+const LIBRARY_STORAGE_KEY = "analista.libraries";
 
 let worlds = [];
 let currentWorld = null;
@@ -69,14 +71,128 @@ function renderWorldCards() {
 }
 
 function renderLibrary() {
-  const labels = { neo: "Neo Projetos", aom: "AOM Projetos", pessoal: "Pessoal" };
-  libraryGrid.innerHTML = Object.entries(window.LIBRARIES || {}).map(([key, items]) => `
+  const libraries = Object.entries(window.LIBRARIES || {});
+  if (!libraries.length) {
+    libraryGrid.innerHTML = '<div class="inspector-empty">Adicione uma pasta para começar.</div>';
+    return;
+  }
+
+  libraryGrid.innerHTML = libraries.map(([name, items]) => `
     <section class="library-card">
-      <h3>${labels[key] || key}</h3>
+      <h3>${escapeHtml(name)}</h3>
       <div class="library-items">
         ${(items || []).map((item) => `<div class="library-item"><span>${item.endsWith(".") ? "📄" : "📁"}</span><span>${escapeHtml(item)}</span></div>`).join("") || '<div class="inspector-empty">Pasta vazia ou não encontrada</div>'}
       </div>
     </section>`).join("");
+}
+
+function setLibraryStatus(message, isError = false) {
+  const status = document.getElementById("library-status");
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function readSavedLibraries() {
+  const stored = localStorage.getItem(LIBRARY_STORAGE_KEY);
+  const folders = stored ? JSON.parse(stored) : [];
+  if (!Array.isArray(folders)) {
+    throw new Error("A lista de pastas salva no navegador é inválida.");
+  }
+  return folders.map((folder) => {
+    if (
+      !folder ||
+      typeof folder.name !== "string" ||
+      typeof folder.path !== "string"
+    ) {
+      throw new Error("Há uma pasta inválida salva no navegador.");
+    }
+    return { name: folder.name, path: folder.path };
+  });
+}
+
+async function refreshLibraries(folders) {
+  const response = await fetch("/api/libraries", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folders }),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Não foi possível carregar as pastas.");
+  }
+  if (
+    !result.libraries ||
+    typeof result.libraries !== "object" ||
+    Array.isArray(result.libraries)
+  ) {
+    throw new Error("O servidor retornou uma lista de pastas inválida.");
+  }
+  window.LIBRARIES = result.libraries;
+  renderLibrary();
+  populateLibraryOptions();
+}
+
+async function loadLibraries() {
+  renderLibrary();
+  try {
+    const folders = readSavedLibraries();
+    await refreshLibraries(folders);
+    setLibraryStatus("");
+  } catch (error) {
+    setLibraryStatus(error.message, true);
+  }
+}
+
+async function addLibrary() {
+  const nameInput = document.getElementById("library-name");
+  const pathInput = document.getElementById("library-search");
+  const name = nameInput.value.trim();
+  const path = pathInput.value.trim();
+  if (!name || !path) {
+    setLibraryStatus("Informe o nome e o caminho relativo da pasta.", true);
+    return;
+  }
+
+  let folders;
+  try {
+    folders = readSavedLibraries();
+  } catch (error) {
+    setLibraryStatus(error.message, true);
+    return;
+  }
+  if (folders.some((folder) => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    setLibraryStatus("Já existe uma pasta com esse nome.", true);
+    return;
+  }
+
+  const previousFolders = folders.slice();
+  folders.push({ name, path });
+  try {
+    localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(folders));
+  } catch (error) {
+    setLibraryStatus(`Não foi possível salvar no navegador: ${error.message}`, true);
+    return;
+  }
+
+  buttonAddFolder.disabled = true;
+  try {
+    await refreshLibraries(folders);
+    nameInput.value = "";
+    pathInput.value = "";
+    setLibraryStatus(`Pasta “${name}” adicionada.`);
+  } catch (error) {
+    try {
+      localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(previousFolders));
+      setLibraryStatus(`O servidor não conseguiu listar a pasta: ${error.message}`, true);
+    } catch (storageError) {
+      setLibraryStatus(
+        `Não foi possível validar a pasta (${error.message}) nem restaurar o localStorage (${storageError.message}).`,
+        true,
+      );
+    }
+  } finally {
+    buttonAddFolder.disabled = false;
+  }
 }
 
 async function createWorld(event) {
@@ -370,8 +486,33 @@ async function deleteCurrentWorld() {
 function populateFolderOptions(libraryKey) {
   const select = document.getElementById("folder-name");
   const items = (window.LIBRARIES[libraryKey] || []).filter((item) => item && item !== "." && item !== "..");
-  select.innerHTML = items.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("");
+  select.replaceChildren();
+  for (const item of items) {
+    const option = document.createElement("option");
+    option.value = item;
+    option.textContent = item;
+    select.appendChild(option);
+  }
   select.disabled = items.length === 0;
+}
+
+function populateLibraryOptions() {
+  const select = document.getElementById("folder-library");
+  const libraries = Object.keys(window.LIBRARIES || {});
+  select.replaceChildren();
+  for (const name of libraries) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    select.appendChild(option);
+  }
+  select.disabled = libraries.length === 0;
+  if (libraries.length) {
+    populateFolderOptions(libraries[0]);
+  } else {
+    document.getElementById("folder-name").innerHTML = "";
+    document.getElementById("folder-name").disabled = true;
+  }
 }
 
 document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
@@ -380,6 +521,7 @@ document.getElementById("btn-new-world").addEventListener("click", () => worldDi
 document.getElementById("btn-cancel-world").addEventListener("click", () => worldDialog.close());
 document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
+buttonAddFolder.addEventListener("click", addLibrary);
 document.getElementById("btn-add-note").addEventListener("click", () => {
   const name = prompt("Texto da nota:");
   if (name?.trim()) addNode("note", name.trim());
@@ -404,3 +546,4 @@ window.addEventListener("resize", () => currentWorld && drawWorldWires());
 
 renderLibrary();
 loadWorlds();
+loadLibraries();

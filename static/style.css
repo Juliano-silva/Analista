@@ -141,7 +141,23 @@ button {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   margin-bottom: 18px;
+}
+
+.library-toolbar input {
+  min-width: 0;
+  flex: 1;
+}
+
+.library-status {
+  min-height: 1.2em;
+  margin: -8px 0 16px;
+  color: var(--muted);
+}
+
+.library-status.error {
+  color: var(--danger);
 }
 
 .world-grid {

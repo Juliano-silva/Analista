@@ -42,9 +42,11 @@
           </div>
         </div>
         <div class="library-toolbar">
-          <input type="text" id="library-search" placeholder="Pesquisar pastas e arquivos...">
+          <input type="text" id="library-name" maxlength="100" placeholder="Nome da biblioteca" aria-label="Nome da biblioteca" />
+          <input type="text" id="library-search" maxlength="1024" placeholder="Caminho dentro de LIBRARY_ROOT" aria-label="Caminho dentro de LIBRARY_ROOT" />
           <button class="btn" id="btn-new-folder" type="button">+ Nova pasta</button>
         </div>
+        <p class="library-status" id="library-status" role="status" aria-live="polite"></p>
         <div class="library-grid" id="library-grid"></div>
       </section>
 
@@ -88,14 +90,10 @@
       <form id="folder-form" method="dialog">
         <h2>Adicionar pasta</h2>
         <label>Biblioteca
-          <select id="folder-library">
-            <option value="neo">Neo Projetos</option>
-            <option value="aom">AOM Projetos</option>
-            <option value="pessoal">Pessoal</option>
-          </select>
+          <select id="folder-library" disabled></select>
         </label>
         <label>Pasta
-          <select id="folder-name" required></select>
+          <select id="folder-name" required disabled></select>
         </label>
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-cancel-folder" type="button">Cancelar</button>

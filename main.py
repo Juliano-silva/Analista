@@ -1,9 +1,11 @@
-import json
 import os
 import uuid
-from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
+from dotenv import load_dotenv
+from supabase import create_client
+
+load_dotenv()
 
 app = Flask(__name__)
 
@@ -11,8 +13,18 @@ LIBRARY_ROOTS = {
     "neo": r"D:\Programação\Trabalho\Neo Projetos",
     "aom": r"D:\Programação\Trabalho\AOM Projetos",
     "pessoal": r"D:\Programação\Trabalho\Pessoal",
+    "My Projetos": r"D:\Programação\My Projetos"
 }
-WORLDS_FILE = Path(__file__).with_name("worlds.json")
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
+
+if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
+    raise RuntimeError(
+        "Configure SUPABASE_URL and SUPABASE_SECRET_KEY no arquivo .env."
+    )
+
+supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
 
 def list_folder(folder):
@@ -28,20 +40,11 @@ def list_folder(folder):
 
 
 def list_worlds():
-    if not WORLDS_FILE.exists():
-        return []
     try:
-        data = json.loads(WORLDS_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except (json.JSONDecodeError, OSError):
-        return []
-
-
-def save_worlds(worlds):
-    WORLDS_FILE.write_text(
-        json.dumps(worlds, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+        response = supabase.table("worlds").select("data").order("created_at").execute()
+        return [row["data"] for row in response.data if isinstance(row.get("data"), dict)]
+    except Exception as error:
+        raise RuntimeError(f"Erro ao listar mundos: {error}") from error
 
 @app.route("/")
 def Home():
@@ -54,7 +57,11 @@ def Home():
 
 @app.route("/api/worlds", methods=["GET"])
 def get_worlds():
-    return jsonify(list_worlds())
+    try:
+        return jsonify(list_worlds())
+    except RuntimeError as error:
+        app.logger.error("%s", error)
+        return jsonify({"error": "Não foi possível carregar os mundos."}), 500
 
 
 @app.route("/api/worlds", methods=["POST"])
@@ -64,7 +71,6 @@ def create_world():
     if not name:
         return jsonify({"error": "Informe o nome do mundo."}), 400
 
-    worlds = list_worlds()
     world = {
         "id": uuid.uuid4().hex,
         "name": name,
@@ -75,40 +81,59 @@ def create_world():
         "nodes": data.get("nodes", []) if isinstance(data.get("nodes"), list) else [],
         "links": data.get("links", []) if isinstance(data.get("links"), list) else [],
     }
-    worlds.append(world)
-    save_worlds(worlds)
-    return jsonify(world), 201
+    try:
+        response = supabase.table("worlds").insert({
+            "id": world["id"],
+            "data": world,
+        }).execute()
+        if not response.data:
+            return jsonify({"error": "Não foi possível salvar o mundo."}), 500
+        return jsonify(world), 201
+    except Exception as error:
+        app.logger.error("Erro ao criar mundo no Supabase: %s", error)
+        return jsonify({"error": "Não foi possível salvar o mundo."}), 500
 
 
 @app.route("/api/worlds/<world_id>", methods=["PUT"])
 def update_world(world_id):
     data = request.get_json(silent=True) or {}
-    worlds = list_worlds()
-    for index, world in enumerate(worlds):
-        if world.get("id") == world_id:
-            worlds[index] = {
-                **world,
-                "name": str(data.get("name", world["name"])).strip() or world["name"],
-                "icon": str(data.get("icon", world.get("icon", "🌍"))),
-                "description": str(data.get("description", world.get("description", ""))).strip(),
-                "notes": data.get("notes", world.get("notes", [])),
-                "folders": data.get("folders", world.get("folders", [])),
-                "nodes": data.get("nodes", world.get("nodes", [])),
-                "links": data.get("links", world.get("links", [])),
-            }
-            save_worlds(worlds)
-            return jsonify(worlds[index])
-    return jsonify({"error": "Mundo não encontrado."}), 404
+    try:
+        response = supabase.table("worlds").select("data").eq("id", world_id).execute()
+        if not response.data:
+            return jsonify({"error": "Mundo não encontrado."}), 404
+
+        world = response.data[0]["data"]
+        updated_world = {
+            **world,
+            "name": str(data.get("name", world["name"])).strip() or world["name"],
+            "icon": str(data.get("icon", world.get("icon", "🌍"))),
+            "description": str(data.get("description", world.get("description", ""))).strip(),
+            "notes": data.get("notes", world.get("notes", [])),
+            "folders": data.get("folders", world.get("folders", [])),
+            "nodes": data.get("nodes", world.get("nodes", [])),
+            "links": data.get("links", world.get("links", [])),
+        }
+        update_response = supabase.table("worlds").update({
+            "data": updated_world,
+        }).eq("id", world_id).execute()
+        if not update_response.data:
+            return jsonify({"error": "Mundo não encontrado."}), 404
+        return jsonify(updated_world)
+    except Exception as error:
+        app.logger.error("Erro ao atualizar mundo no Supabase: %s", error)
+        return jsonify({"error": "Não foi possível atualizar o mundo."}), 500
 
 
 @app.route("/api/worlds/<world_id>", methods=["DELETE"])
 def delete_world(world_id):
-    worlds = list_worlds()
-    kept = [world for world in worlds if world.get("id") != world_id]
-    if len(kept) == len(worlds):
-        return jsonify({"error": "Mundo não encontrado."}), 404
-    save_worlds(kept)
-    return jsonify({"ok": True})
+    try:
+        response = supabase.table("worlds").delete().eq("id", world_id).execute()
+        if not response.data:
+            return jsonify({"error": "Mundo não encontrado."}), 404
+        return jsonify({"ok": True})
+    except Exception as error:
+        app.logger.error("Erro ao excluir mundo no Supabase: %s", error)
+        return jsonify({"error": "Não foi possível excluir o mundo."}), 500
 
 if __name__ == "__main__":
     app.run(debug=True)

@@ -1,0 +1,4 @@
+* Adicionar o Supabase
+* Add notas no card
+* Add o projeto ficar publico no github 
+* A parte das bibliotecas vai ficar no localStorage

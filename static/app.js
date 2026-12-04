@@ -4,12 +4,24 @@ const worldDetail = document.getElementById("world-detail");
 const worldGrid = document.getElementById("world-grid");
 const libraryGrid = document.getElementById("library-grid");
 const worldCanvas = document.getElementById("world-canvas");
+const canvasContent = document.getElementById("canvas-content");
 const worldWires = document.getElementById("world-wires");
+const canvasZoomLevel = document.getElementById("canvas-zoom-level");
+const buttonZoomIn = document.getElementById("btn-zoom-in");
+const buttonZoomOut = document.getElementById("btn-zoom-out");
 const worldInspector = document.getElementById("world-inspector");
 const worldDialog = document.getElementById("world-dialog");
 const folderDialog = document.getElementById("folder-dialog");
+const libraryFolderInput = document.getElementById("library-folder-picker");
 const buttonAddFolder = document.getElementById("btn-new-folder");
-const LIBRARY_STORAGE_KEY = "analista.libraries";
+const buttonSelectLibraryFolder = document.getElementById("btn-select-library-folder");
+const authView = document.getElementById("auth-view");
+const authForm = document.getElementById("auth-form");
+const authStatus = document.getElementById("auth-status");
+const authSubmit = document.getElementById("auth-submit");
+const fileDialog = document.getElementById("file-dialog");
+
+let authMode = "login";
 
 let worlds = [];
 let currentWorld = null;
@@ -17,17 +29,127 @@ let selectedNodeId = null;
 let selectedLinkKey = null;
 let linkingFrom = null;
 let connectionMode = false;
+let canvasZoom = 1;
+let canvasPanX = 0;
+let canvasPanY = 0;
+let activeCanvasPan = null;
 const DEFAULT_LINK_COLOR = "#657087";
 const DEFAULT_NODE_COLOR = "#171d2a";
+const MIN_CANVAS_ZOOM = 0.5;
+const MAX_CANVAS_ZOOM = 2;
+const CANVAS_ZOOM_STEP = 0.1;
 
 function linkKey(aId, bId) {
   return [aId, bId].sort().join("|");
+}
+
+function setCanvasZoom(value) {
+  canvasZoom = Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, Math.round(value * 10) / 10));
+  updateCanvasTransform();
+  canvasZoomLevel.textContent = `${Math.round(canvasZoom * 100)}%`;
+  buttonZoomIn.disabled = canvasZoom >= MAX_CANVAS_ZOOM;
+  buttonZoomOut.disabled = canvasZoom <= MIN_CANVAS_ZOOM;
+}
+
+function updateCanvasTransform() {
+  canvasContent.style.transform = `translate(${canvasPanX}px, ${canvasPanY}px) scale(${canvasZoom})`;
+}
+
+function startCanvasPan(event) {
+  if (event.button !== 1 || event.target.closest(".canvas-zoom-controls")) return;
+  event.preventDefault();
+  activeCanvasPan = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: canvasPanX,
+    originY: canvasPanY,
+  };
+  worldCanvas.setPointerCapture(event.pointerId);
+  worldCanvas.classList.add("is-panning");
+}
+
+function moveCanvasPan(event) {
+  if (!activeCanvasPan || event.pointerId !== activeCanvasPan.pointerId) return;
+  canvasPanX = activeCanvasPan.originX + event.clientX - activeCanvasPan.startX;
+  canvasPanY = activeCanvasPan.originY + event.clientY - activeCanvasPan.startY;
+  updateCanvasTransform();
+}
+
+function endCanvasPan(event) {
+  if (!activeCanvasPan || event.pointerId !== activeCanvasPan.pointerId) return;
+  activeCanvasPan = null;
+  worldCanvas.classList.remove("is-panning");
+}
+
+function panCanvasWithWheel(event) {
+  if (event.target.closest(".canvas-zoom-controls")) return;
+  event.preventDefault();
+
+  const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? worldCanvas.clientHeight : 1;
+  const deltaX = event.deltaX * multiplier;
+  const deltaY = event.deltaY * multiplier;
+  if (event.shiftKey) {
+    canvasPanX -= (deltaX || deltaY);
+  } else {
+    canvasPanX -= deltaX;
+    canvasPanY -= deltaY;
+  }
+  updateCanvasTransform();
 }
 
 function escapeHtml(value) {
   const span = document.createElement("span");
   span.textContent = String(value ?? "");
   return span.innerHTML;
+}
+
+function setAuthStatus(message, isError = false) {
+  authStatus.textContent = message;
+  authStatus.classList.toggle("error", isError);
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.getElementById("tab-login").classList.toggle("active", mode === "login");
+  document.getElementById("tab-signup").classList.toggle("active", mode === "signup");
+  authSubmit.textContent = mode === "login" ? "Entrar" : "Criar conta e entrar";
+  setAuthStatus("");
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  const email = document.getElementById("auth-email").value.trim();
+  const password = document.getElementById("auth-password").value;
+  const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/signup";
+  authSubmit.disabled = true;
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      setAuthStatus(result.error || "Não foi possível continuar.", true);
+      return;
+    }
+    if (authMode === "signup") {
+      setAuthMode("login");
+      setAuthStatus("Conta criada. Agora entre com seu e-mail e senha.");
+      return;
+    }
+    window.location.reload();
+  } catch (error) {
+    setAuthStatus("Não foi possível conectar ao servidor.", true);
+  } finally {
+    authSubmit.disabled = false;
+  }
+}
+
+async function logout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  window.location.reload();
 }
 
 function showView(view) {
@@ -40,6 +162,10 @@ function showView(view) {
 
 async function loadWorlds() {
   const response = await fetch("/api/worlds");
+  if (response.status === 401) {
+    window.location.reload();
+    return;
+  }
   worlds = await response.json();
   renderWorldCards();
 }
@@ -71,19 +197,32 @@ function renderWorldCards() {
 }
 
 function renderLibrary() {
-  const libraries = Object.entries(window.LIBRARIES || {});
+  const libraries = window.LIBRARIES || [];
   if (!libraries.length) {
-    libraryGrid.innerHTML = '<div class="inspector-empty">Adicione uma pasta para começar.</div>';
+    libraryGrid.innerHTML = '<div class="inspector-empty">Envie uma pasta para começar.</div>';
     return;
   }
 
-  libraryGrid.innerHTML = libraries.map(([name, items]) => `
+  libraryGrid.innerHTML = libraries.map((library) => `
     <section class="library-card">
-      <h3>${escapeHtml(name)}</h3>
+      <div class="library-card-heading">
+        <h3>${escapeHtml(library.name)}</h3>
+        <button class="btn btn-ghost btn-small" type="button" data-delete-library="${escapeHtml(library.id)}" aria-label="Excluir biblioteca">✕</button>
+      </div>
       <div class="library-items">
-        ${(items || []).map((item) => `<div class="library-item"><span>${item.endsWith(".") ? "📄" : "📁"}</span><span>${escapeHtml(item)}</span></div>`).join("") || '<div class="inspector-empty">Pasta vazia ou não encontrada</div>'}
+        ${(library.files || []).map((item, index) => `
+          <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
+            <span>📄</span><span>${escapeHtml(item.relative || item.name)}</span>
+          </button>`).join("") || '<div class="inspector-empty">Pasta vazia</div>'}
       </div>
     </section>`).join("");
+
+  libraryGrid.querySelectorAll("[data-file-index]").forEach((button) => {
+    button.addEventListener("click", () => openLibraryFile(button.dataset.libraryId, Number(button.dataset.fileIndex)));
+  });
+  libraryGrid.querySelectorAll("[data-delete-library]").forEach((button) => {
+    button.addEventListener("click", () => deleteLibrary(button.dataset.deleteLibrary));
+  });
 }
 
 function setLibraryStatus(message, isError = false) {
@@ -92,107 +231,92 @@ function setLibraryStatus(message, isError = false) {
   status.classList.toggle("error", isError);
 }
 
-function readSavedLibraries() {
-  const stored = localStorage.getItem(LIBRARY_STORAGE_KEY);
-  const folders = stored ? JSON.parse(stored) : [];
-  if (!Array.isArray(folders)) {
-    throw new Error("A lista de pastas salva no navegador é inválida.");
-  }
-  return folders.map((folder) => {
-    if (
-      !folder ||
-      typeof folder.name !== "string" ||
-      typeof folder.path !== "string"
-    ) {
-      throw new Error("Há uma pasta inválida salva no navegador.");
-    }
-    return { name: folder.name, path: folder.path };
-  });
-}
-
-async function refreshLibraries(folders) {
-  const response = await fetch("/api/libraries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ folders }),
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    throw new Error(result.error || "Não foi possível carregar as pastas.");
-  }
-  if (
-    !result.libraries ||
-    typeof result.libraries !== "object" ||
-    Array.isArray(result.libraries)
-  ) {
-    throw new Error("O servidor retornou uma lista de pastas inválida.");
-  }
-  window.LIBRARIES = result.libraries;
+async function loadLibraries() {
+  const response = await fetch("/api/libraries");
+  if (!response.ok) return;
+  window.LIBRARIES = await response.json();
   renderLibrary();
   populateLibraryOptions();
+  setLibraryStatus("Selecione uma pasta do computador para enviar seus arquivos.");
 }
 
-async function loadLibraries() {
-  renderLibrary();
-  try {
-    const folders = readSavedLibraries();
-    await refreshLibraries(folders);
-    setLibraryStatus("");
-  } catch (error) {
-    setLibraryStatus(error.message, true);
-  }
+function relativePathOf(file) {
+  const path = file.webkitRelativePath || file.name;
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.length > 1 ? parts.slice(1).join("/") : path;
 }
 
 async function addLibrary() {
   const nameInput = document.getElementById("library-name");
-  const pathInput = document.getElementById("library-search");
   const name = nameInput.value.trim();
-  const path = pathInput.value.trim();
-  if (!name || !path) {
-    setLibraryStatus("Informe o nome e o caminho relativo da pasta.", true);
+  const files = Array.from(libraryFolderInput.files || []);
+  if (!files.length) {
+    setLibraryStatus("Selecione uma pasta que contenha arquivos.", true);
+    return;
+  }
+  if (!name) {
+    setLibraryStatus("Informe um nome para a biblioteca.", true);
+    return;
+  }
+  if ((window.LIBRARIES || []).some((library) => library.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    setLibraryStatus("Já existe uma biblioteca com esse nome.", true);
     return;
   }
 
-  let folders;
-  try {
-    folders = readSavedLibraries();
-  } catch (error) {
-    setLibraryStatus(error.message, true);
-    return;
-  }
-  if (folders.some((folder) => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-    setLibraryStatus("Já existe uma pasta com esse nome.", true);
-    return;
-  }
-
-  const previousFolders = folders.slice();
-  folders.push({ name, path });
-  try {
-    localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(folders));
-  } catch (error) {
-    setLibraryStatus(`Não foi possível salvar no navegador: ${error.message}`, true);
-    return;
+  const form = new FormData();
+  form.append("name", name);
+  for (const file of files) {
+    form.append("files", file);
+    form.append("relative_paths", relativePathOf(file));
   }
 
   buttonAddFolder.disabled = true;
+  setLibraryStatus(`Enviando ${files.length} arquivo(s)...`);
   try {
-    await refreshLibraries(folders);
-    nameInput.value = "";
-    pathInput.value = "";
-    setLibraryStatus(`Pasta “${name}” adicionada.`);
-  } catch (error) {
-    try {
-      localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(previousFolders));
-      setLibraryStatus(`O servidor não conseguiu listar a pasta: ${error.message}`, true);
-    } catch (storageError) {
-      setLibraryStatus(
-        `Não foi possível validar a pasta (${error.message}) nem restaurar o localStorage (${storageError.message}).`,
-        true,
-      );
+    const response = await fetch("/api/libraries/upload", { method: "POST", body: form });
+    const result = await response.json();
+    if (!response.ok) {
+      setLibraryStatus(result.error || "Não foi possível enviar a pasta.", true);
+      return;
     }
+    window.LIBRARIES.push(result);
+    nameInput.value = "";
+    libraryFolderInput.value = "";
+    renderLibrary();
+    populateLibraryOptions();
+    setLibraryStatus(`Biblioteca “${name}” enviada com ${result.files.length} arquivo(s).`);
+  } catch (error) {
+    setLibraryStatus("Não foi possível conectar ao servidor.", true);
   } finally {
     buttonAddFolder.disabled = false;
   }
+}
+
+async function deleteLibrary(id) {
+  if (!confirm("Excluir esta biblioteca e todos os seus arquivos?")) return;
+  const response = await fetch(`/api/libraries/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) return;
+  window.LIBRARIES = (window.LIBRARIES || []).filter((library) => library.id !== id);
+  renderLibrary();
+  populateLibraryOptions();
+}
+
+async function openLibraryFile(libraryId, index) {
+  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
+  const file = library?.files?.[index];
+  if (!file) return;
+  const response = await fetch(
+    `/api/libraries/${encodeURIComponent(libraryId)}/files/${file.relative || file.path}`,
+  );
+  const body = document.getElementById("file-dialog-body");
+  document.getElementById("file-dialog-title").textContent = file.name;
+  if (!response.ok) {
+    body.textContent = "Não foi possível ler o arquivo.";
+  } else {
+    const content = await response.text();
+    body.textContent = content.length > 100000 ? `${content.slice(0, 100000)}\n\n[arquivo truncado]` : content;
+  }
+  fileDialog.showModal();
 }
 
 async function createWorld(event) {
@@ -266,7 +390,7 @@ async function saveCurrentWorld() {
 function renderWorldCanvas() {
   currentWorld.nodes = Array.isArray(currentWorld.nodes) ? currentWorld.nodes : [];
   currentWorld.links = Array.isArray(currentWorld.links) ? currentWorld.links : [];
-  worldCanvas.querySelectorAll(".world-node").forEach((node) => node.remove());
+  canvasContent.querySelectorAll(".world-node").forEach((node) => node.remove());
 
   for (const node of currentWorld.nodes) {
     const el = document.createElement("div");
@@ -290,7 +414,7 @@ function renderWorldCanvas() {
       event.stopPropagation();
       startConnectionAt(node.id);
     });
-    worldCanvas.appendChild(el);
+    canvasContent.appendChild(el);
   }
   drawWorldWires();
   renderInspector();
@@ -335,20 +459,17 @@ function startConnectionAt(id) {
 }
 
 function drawWorldWires() {
-  const canvasRect = worldCanvas.getBoundingClientRect();
-  worldWires.setAttribute("viewBox", `0 0 ${canvasRect.width} ${canvasRect.height}`);
+  worldWires.setAttribute("viewBox", `0 0 ${canvasContent.clientWidth} ${canvasContent.clientHeight}`);
   worldWires.innerHTML = "";
   for (const link of currentWorld.links) {
     const [aId, bId] = link;
-    const a = worldCanvas.querySelector(`[data-id="${CSS.escape(aId)}"]`);
-    const b = worldCanvas.querySelector(`[data-id="${CSS.escape(bId)}"]`);
+    const a = canvasContent.querySelector(`[data-id="${CSS.escape(aId)}"]`);
+    const b = canvasContent.querySelector(`[data-id="${CSS.escape(bId)}"]`);
     if (!a || !b) continue;
-    const ar = a.getBoundingClientRect();
-    const br = b.getBoundingClientRect();
-    const x1 = ar.left + ar.width / 2 - canvasRect.left;
-    const y1 = ar.top + ar.height / 2 - canvasRect.top;
-    const x2 = br.left + br.width / 2 - canvasRect.left;
-    const y2 = br.top + br.height / 2 - canvasRect.top;
+    const x1 = a.offsetLeft + a.offsetWidth / 2;
+    const y1 = a.offsetTop + a.offsetHeight / 2;
+    const x2 = b.offsetLeft + b.offsetWidth / 2;
+    const y2 = b.offsetTop + b.offsetHeight / 2;
     const dx = Math.abs(x2 - x1) * 0.45;
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
@@ -446,10 +567,10 @@ function renderInspector() {
 }
 
 function startDrag(event) {
+  if (event.button !== 0) return;
   const el = event.currentTarget;
   const id = el.dataset.id;
   const node = currentWorld.nodes.find((item) => item.id === id);
-  const canvasRect = worldCanvas.getBoundingClientRect();
   const startX = event.clientX;
   const startY = event.clientY;
   const originX = node.x;
@@ -459,8 +580,20 @@ function startDrag(event) {
 
   const move = (moveEvent) => {
     moved = true;
-    node.x = Math.max(0, Math.min(canvasRect.width - el.offsetWidth, originX + moveEvent.clientX - startX));
-    node.y = Math.max(0, Math.min(canvasRect.height - el.offsetHeight, originY + moveEvent.clientY - startY));
+    node.x = Math.max(
+      0,
+      Math.min(
+        worldCanvas.clientWidth - el.offsetWidth,
+        originX + (moveEvent.clientX - startX) / canvasZoom,
+      ),
+    );
+    node.y = Math.max(
+      0,
+      Math.min(
+        worldCanvas.clientHeight - el.offsetHeight,
+        originY + (moveEvent.clientY - startY) / canvasZoom,
+      ),
+    );
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
     drawWorldWires();
@@ -483,9 +616,10 @@ async function deleteCurrentWorld() {
   showView("worlds");
 }
 
-function populateFolderOptions(libraryKey) {
+function populateFolderOptions(libraryId) {
   const select = document.getElementById("folder-name");
-  const items = (window.LIBRARIES[libraryKey] || []).filter((item) => item && item !== "." && item !== "..");
+  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
+  const items = (library?.files || []).map((item) => item.relative || item.name).filter(Boolean);
   select.replaceChildren();
   for (const item of items) {
     const option = document.createElement("option");
@@ -498,30 +632,51 @@ function populateFolderOptions(libraryKey) {
 
 function populateLibraryOptions() {
   const select = document.getElementById("folder-library");
-  const libraries = Object.keys(window.LIBRARIES || {});
+  const libraries = window.LIBRARIES || [];
   select.replaceChildren();
-  for (const name of libraries) {
+  for (const library of libraries) {
     const option = document.createElement("option");
-    option.value = name;
-    option.textContent = name;
+    option.value = library.id;
+    option.textContent = library.name;
     select.appendChild(option);
   }
   select.disabled = libraries.length === 0;
   if (libraries.length) {
-    populateFolderOptions(libraries[0]);
+    populateFolderOptions(libraries[0].id);
   } else {
     document.getElementById("folder-name").innerHTML = "";
     document.getElementById("folder-name").disabled = true;
   }
 }
 
+document.getElementById("tab-login").addEventListener("click", () => setAuthMode("login"));
+document.getElementById("tab-signup").addEventListener("click", () => setAuthMode("signup"));
+authForm.addEventListener("submit", submitAuth);
+document.getElementById("btn-logout").addEventListener("click", logout);
+document.getElementById("btn-close-file").addEventListener("click", () => fileDialog.close());
 document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
 document.getElementById("tab-library").addEventListener("click", () => showView("library"));
 document.getElementById("btn-new-world").addEventListener("click", () => worldDialog.showModal());
 document.getElementById("btn-cancel-world").addEventListener("click", () => worldDialog.close());
 document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
+buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
+buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
 buttonAddFolder.addEventListener("click", addLibrary);
+buttonSelectLibraryFolder.addEventListener("click", () => libraryFolderInput.click());
+libraryFolderInput.addEventListener("change", () => {
+  const files = Array.from(libraryFolderInput.files || []);
+  buttonAddFolder.disabled = files.length === 0;
+  if (files.length) {
+    const folderName = (files[0].webkitRelativePath || files[0].name).split("/")[0];
+    if (folderName && !document.getElementById("library-name").value.trim()) {
+      document.getElementById("library-name").value = folderName;
+    }
+    setLibraryStatus("Pasta selecionada. Clique em “Enviar pasta” para salvar os arquivos.");
+  } else {
+    setLibraryStatus("Selecione uma pasta que contenha arquivos.", true);
+  }
+});
 document.getElementById("btn-add-note").addEventListener("click", () => {
   const name = prompt("Texto da nota:");
   if (name?.trim()) addNode("note", name.trim());
@@ -538,12 +693,27 @@ document.getElementById("folder-form").addEventListener("submit", (event) => {
   const librarySelect = document.getElementById("folder-library");
   const folderSelect = document.getElementById("folder-name");
   if (folderSelect.value) {
-    addNode("folder", folderSelect.value, { library: librarySelect.options[librarySelect.selectedIndex].text });
+    addNode("folder", folderSelect.value, {
+      library: librarySelect.options[librarySelect.selectedIndex].text,
+      libraryId: librarySelect.value,
+    });
   }
   folderDialog.close();
 });
 window.addEventListener("resize", () => currentWorld && drawWorldWires());
+worldCanvas.addEventListener("pointerdown", startCanvasPan);
+worldCanvas.addEventListener("pointermove", moveCanvasPan);
+worldCanvas.addEventListener("pointerup", endCanvasPan);
+worldCanvas.addEventListener("pointercancel", endCanvasPan);
+worldCanvas.addEventListener("lostpointercapture", endCanvasPan);
+worldCanvas.addEventListener("auxclick", (event) => {
+  if (event.button === 1) event.preventDefault();
+});
+worldCanvas.addEventListener("wheel", panCanvasWithWheel, { passive: false });
 
-renderLibrary();
-loadWorlds();
-loadLibraries();
+setCanvasZoom(canvasZoom);
+if (window.AUTHENTICATED) {
+  renderLibrary();
+  loadWorlds();
+  loadLibraries();
+}

@@ -7,7 +7,27 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <div class="app worlds-app">
+  <section class="auth-view {% if authenticated %}hidden{% endif %}" id="auth-view">
+    <div class="auth-card">
+      <span class="brand-mark">✦</span>
+      <h1>Meus Mini Mundinhos</h1>
+      <p>Mapas vivos de projetos, notas e arquivos. Entre para acessar o seu mundo.</p>
+
+      <div class="auth-tabs">
+        <button class="tab active" id="tab-login" type="button">Entrar</button>
+        <button class="tab" id="tab-signup" type="button">Criar conta</button>
+      </div>
+
+      <form id="auth-form" class="auth-form">
+        <label>E-mail<input type="email" id="auth-email" required autocomplete="email"></label>
+        <label>Senha<input type="password" id="auth-password" required minlength="6" autocomplete="current-password"></label>
+        <p class="auth-status" id="auth-status" role="status" aria-live="polite"></p>
+        <button class="btn btn-primary" id="auth-submit" type="submit">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="app worlds-app {% if not authenticated %}hidden{% endif %}" id="app">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">✦</span>
@@ -20,7 +40,11 @@
         <button class="tab active" id="tab-worlds" type="button">Mundos</button>
         <button class="tab" id="tab-library" type="button">Biblioteca</button>
       </nav>
-      <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
+      <div class="topbar-actions">
+        <span class="user-email" id="user-email">{{ user_email | default('') }}</span>
+        <button class="btn btn-ghost" id="btn-logout" type="button">Sair</button>
+        <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
+      </div>
     </header>
 
     <main class="main-area">
@@ -28,7 +52,7 @@
         <div class="section-heading">
           <div>
             <span class="eyebrow">Área principal</span>
-            <h2>Todos os mundos</h2>
+            <h2>Meus mundos</h2>
           </div>
         </div>
         <div class="world-grid" id="world-grid"></div>
@@ -43,8 +67,9 @@
         </div>
         <div class="library-toolbar">
           <input type="text" id="library-name" maxlength="100" placeholder="Nome da biblioteca" aria-label="Nome da biblioteca" />
-          <input type="text" id="library-search" maxlength="1024" placeholder="Caminho dentro de LIBRARY_ROOT" aria-label="Caminho dentro de LIBRARY_ROOT" />
-          <button class="btn" id="btn-new-folder" type="button">+ Nova pasta</button>
+          <input type="file" id="library-folder-picker" webkitdirectory multiple hidden aria-label="Selecionar pasta do computador" />
+          <button class="btn" id="btn-select-library-folder" type="button">Selecionar pasta</button>
+          <button class="btn" id="btn-new-folder" type="button" disabled>Enviar pasta</button>
         </div>
         <p class="library-status" id="library-status" role="status" aria-live="polite"></p>
         <div class="library-grid" id="library-grid"></div>
@@ -64,7 +89,14 @@
         </div>
         <div class="detail-layout">
           <div class="canvas" id="world-canvas">
-            <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
+            <div class="canvas-zoom-controls" role="group" aria-label="Controles de zoom do mapa">
+              <button class="btn" id="btn-zoom-out" type="button" aria-label="Diminuir zoom">−</button>
+              <span id="canvas-zoom-level" aria-live="polite">100%</span>
+              <button class="btn" id="btn-zoom-in" type="button" aria-label="Aumentar zoom">+</button>
+            </div>
+            <div class="canvas-content" id="canvas-content">
+              <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
+            </div>
           </div>
           <aside class="world-inspector" id="world-inspector">
             <div class="inspector-empty">Clique em um ponto para ver seus detalhes</div>
@@ -101,9 +133,19 @@
         </div>
       </form>
     </dialog>
+
+    <dialog id="file-dialog">
+      <div class="file-dialog-content">
+        <div class="file-dialog-heading">
+          <h2 id="file-dialog-title">Arquivo</h2>
+          <button class="btn btn-ghost" id="btn-close-file" type="button">Fechar</button>
+        </div>
+        <pre id="file-dialog-body"></pre>
+      </div>
+    </dialog>
   </div>
 
-  <script>window.LIBRARIES = {{ libraries | tojson }};</script>
+  <script>window.LIBRARIES = {{ libraries | tojson }}; window.AUTHENTICATED = {{ authenticated | tojson }};</script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

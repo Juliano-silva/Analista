@@ -1,10 +1,11 @@
-from models.supabase_client import auth_client
+from models.supabase_client import auth_client, supabase
 
 
 def sign_up(email, password):
-    response = auth_client.auth.sign_up({
+    response = supabase.auth.admin.create_user({
         "email": email,
         "password": password,
+        "email_confirm": True,
     })
     if response.user is None:
         raise RuntimeError("Não foi possível criar a conta.")

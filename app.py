@@ -96,6 +96,11 @@ def me():
     return jsonify({"authenticated": True, "email": session.get("email", "")})
 
 
+@app.route("/favicon.ico")
+def favicon():
+    return "", 204
+
+
 @app.route("/api/worlds", methods=["GET"])
 @login_required
 def get_worlds():
@@ -150,7 +155,7 @@ def upload_library():
     if not name:
         return jsonify({"error": "Informe o nome da biblioteca."}), 400
     if not files:
-        return jsonify({"error": "Selecione uma pasta com arquivos."}), 400
+        return jsonify({"error": "Selecione ao menos um arquivo."}), 400
 
     relative_paths = request.form.getlist("relative_paths")
     for index, file in enumerate(files):
@@ -162,10 +167,21 @@ def upload_library():
         library = library_table.create_library(current_user_id(), name, files)
     except Exception as error:
         app.logger.error("Erro ao enviar biblioteca: %s", error)
-        return jsonify({"error": "Não foi possível enviar a pasta."}), 500
+        return jsonify({"error": "Não foi possível enviar os arquivos."}), 500
     if not library:
         return jsonify({"error": "Não foi possível salvar a biblioteca."}), 500
     return jsonify(library), 201
+
+
+@app.route("/api/libraries/<library_id>", methods=["PUT"])
+@login_required
+def update_library(library_id):
+    library = library_table.update_library(
+        current_user_id(), library_id, request.get_json(silent=True) or {}
+    )
+    if not library:
+        return jsonify({"error": "Biblioteca não encontrada."}), 404
+    return jsonify(library)
 
 
 @app.route("/api/libraries/<library_id>", methods=["DELETE"])

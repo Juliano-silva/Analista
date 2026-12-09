@@ -58,13 +58,47 @@ def create_library(owner_id, name, files):
         storage.upload(path, file.read(), {"upsert": True})
         stored_files.append({"path": path, "relative": relative, "name": parts[-1]})
 
-    library = {"id": library_id, "name": name, "files": stored_files}
+    library = {"id": library_id, "name": name, "files": stored_files, "links": []}
     response = supabase.table("libraries").insert({
         "id": library_id,
         "owner_id": owner_id,
         "data": library,
     }).execute()
     return library if response.data else None
+
+
+def update_library(owner_id, library_id, data):
+    library = get_library(owner_id, library_id)
+    if not library:
+        return None
+
+    name = str(data.get("name", library.get("name", ""))).strip()[:100] or library.get("name", "")
+    known_files = {
+        item.get("relative") for item in library.get("files", []) if item.get("relative")
+    }
+    links = []
+    raw_links = data.get("links", library.get("links", []))
+    if not isinstance(raw_links, list):
+        raw_links = library.get("links", [])
+    for link in raw_links:
+        if not isinstance(link, (list, tuple)) or len(link) != 2:
+            continue
+        a, b = link
+        if a not in known_files or b not in known_files or a == b:
+            continue
+        if [b, a] in links or [a, b] in links:
+            continue
+        links.append([a, b])
+
+    updated = {**library, "name": name, "links": links}
+    response = (
+        supabase.table("libraries")
+        .update({"data": updated})
+        .eq("id", library_id)
+        .eq("owner_id", owner_id)
+        .execute()
+    )
+    return updated if response.data else None
 
 
 def delete_library(owner_id, library_id):

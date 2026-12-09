@@ -404,6 +404,47 @@ button {
   background: var(--panel-2);
 }
 
+.library-item-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.library-item-row .library-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.library-connect.is-linking {
+  border-color: #668bc5;
+  background: #223049;
+}
+
+.library-links {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.library-links h4 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.library-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  color: #cbd3df;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .file-dialog-content {
   display: grid;
   gap: 14px;

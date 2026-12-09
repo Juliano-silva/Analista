@@ -12,9 +12,9 @@ const buttonZoomOut = document.getElementById("btn-zoom-out");
 const worldInspector = document.getElementById("world-inspector");
 const worldDialog = document.getElementById("world-dialog");
 const folderDialog = document.getElementById("folder-dialog");
-const libraryFolderInput = document.getElementById("library-folder-picker");
-const buttonAddFolder = document.getElementById("btn-new-folder");
-const buttonSelectLibraryFolder = document.getElementById("btn-select-library-folder");
+const libraryFileInput = document.getElementById("library-file-picker");
+const buttonAddFiles = document.getElementById("btn-upload-files");
+const buttonSelectLibraryFiles = document.getElementById("btn-select-library-files");
 const authView = document.getElementById("auth-view");
 const authForm = document.getElementById("auth-form");
 const authStatus = document.getElementById("auth-status");
@@ -29,6 +29,7 @@ let selectedNodeId = null;
 let selectedLinkKey = null;
 let linkingFrom = null;
 let connectionMode = false;
+let linkingFile = null;
 let canvasZoom = 1;
 let canvasPanX = 0;
 let canvasPanY = 0;
@@ -199,23 +200,41 @@ function renderWorldCards() {
 function renderLibrary() {
   const libraries = window.LIBRARIES || [];
   if (!libraries.length) {
-    libraryGrid.innerHTML = '<div class="inspector-empty">Envie uma pasta para começar.</div>';
+    libraryGrid.innerHTML = '<div class="inspector-empty">Envie arquivos para começar.</div>';
     return;
   }
 
-  libraryGrid.innerHTML = libraries.map((library) => `
+  libraryGrid.innerHTML = libraries.map((library) => {
+    const links = Array.isArray(library.links) ? library.links : [];
+    return `
     <section class="library-card">
       <div class="library-card-heading">
         <h3>${escapeHtml(library.name)}</h3>
         <button class="btn btn-ghost btn-small" type="button" data-delete-library="${escapeHtml(library.id)}" aria-label="Excluir biblioteca">✕</button>
       </div>
       <div class="library-items">
-        ${(library.files || []).map((item, index) => `
-          <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
-            <span>📄</span><span>${escapeHtml(item.relative || item.name)}</span>
-          </button>`).join("") || '<div class="inspector-empty">Pasta vazia</div>'}
+        ${(library.files || []).map((item, index) => {
+          const relative = item.relative || item.name;
+          const isLinking = linkingFile && linkingFile.libraryId === library.id && linkingFile.relative === relative;
+          return `
+          <div class="library-item-row">
+            <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
+              <span>📄</span><span>${escapeHtml(relative)}</span>
+            </button>
+            <button class="btn btn-ghost btn-small library-connect${isLinking ? " is-linking" : ""}" type="button" data-connect-library="${escapeHtml(library.id)}" data-connect-file="${escapeHtml(relative)}" aria-label="Conectar ${escapeHtml(relative)}">🔗</button>
+          </div>`;
+        }).join("") || '<div class="inspector-empty">Nenhum arquivo</div>'}
       </div>
-    </section>`).join("");
+      <div class="library-links">
+        <h4>Conexões (${links.length})</h4>
+        ${links.map((link, index) => `
+          <div class="library-link">
+            <span>${escapeHtml(link[0])} ↔ ${escapeHtml(link[1])}</span>
+            <button class="btn btn-ghost btn-small" type="button" data-link-library="${escapeHtml(library.id)}" data-remove-link="${index}" aria-label="Remover conexão">✕</button>
+          </div>`).join("") || '<div class="inspector-empty">Nenhuma conexão</div>'}
+      </div>
+    </section>`;
+  }).join("");
 
   libraryGrid.querySelectorAll("[data-file-index]").forEach((button) => {
     button.addEventListener("click", () => openLibraryFile(button.dataset.libraryId, Number(button.dataset.fileIndex)));
@@ -223,6 +242,65 @@ function renderLibrary() {
   libraryGrid.querySelectorAll("[data-delete-library]").forEach((button) => {
     button.addEventListener("click", () => deleteLibrary(button.dataset.deleteLibrary));
   });
+  libraryGrid.querySelectorAll("[data-connect-library]").forEach((button) => {
+    button.addEventListener("click", () => connectLibraryFile(button.dataset.connectLibrary, button.dataset.connectFile));
+  });
+  libraryGrid.querySelectorAll("[data-remove-link]").forEach((button) => {
+    button.addEventListener("click", () => removeLibraryLink(button.dataset.linkLibrary, Number(button.dataset.removeLink)));
+  });
+}
+
+function connectLibraryFile(libraryId, relative) {
+  if (linkingFile && linkingFile.libraryId === libraryId && linkingFile.relative === relative) {
+    linkingFile = null;
+    setLibraryStatus("");
+    renderLibrary();
+    return;
+  }
+  if (!linkingFile || linkingFile.libraryId !== libraryId) {
+    linkingFile = { libraryId, relative };
+    setLibraryStatus(`Escolha outro arquivo para conectar a “${relative}”.`);
+    renderLibrary();
+    return;
+  }
+  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
+  if (!library) return;
+  library.links = Array.isArray(library.links) ? library.links : [];
+  const key = linkKey(linkingFile.relative, relative);
+  if (!library.links.some((link) => linkKey(link[0], link[1]) === key)) {
+    library.links.push([linkingFile.relative, relative]);
+    saveLibrary(library);
+    setLibraryStatus(`“${linkingFile.relative}” conectado a “${relative}”.`);
+  } else {
+    setLibraryStatus("Esses arquivos já estão conectados.", true);
+  }
+  linkingFile = null;
+  renderLibrary();
+}
+
+function removeLibraryLink(libraryId, index) {
+  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
+  if (!library || !Array.isArray(library.links)) return;
+  library.links.splice(index, 1);
+  saveLibrary(library);
+  renderLibrary();
+}
+
+async function saveLibrary(library) {
+  try {
+    const response = await fetch(`/api/libraries/${encodeURIComponent(library.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: library.name, links: library.links || [] }),
+    });
+    if (!response.ok) {
+      setLibraryStatus("Não foi possível salvar as conexões.", true);
+      return;
+    }
+    Object.assign(library, await response.json());
+  } catch (error) {
+    setLibraryStatus("Não foi possível conectar ao servidor.", true);
+  }
 }
 
 function setLibraryStatus(message, isError = false) {
@@ -237,21 +315,19 @@ async function loadLibraries() {
   window.LIBRARIES = await response.json();
   renderLibrary();
   populateLibraryOptions();
-  setLibraryStatus("Selecione uma pasta do computador para enviar seus arquivos.");
+  setLibraryStatus("Selecione arquivos do computador para enviar.");
 }
 
 function relativePathOf(file) {
-  const path = file.webkitRelativePath || file.name;
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length > 1 ? parts.slice(1).join("/") : path;
+  return file.name;
 }
 
 async function addLibrary() {
   const nameInput = document.getElementById("library-name");
   const name = nameInput.value.trim();
-  const files = Array.from(libraryFolderInput.files || []);
+  const files = Array.from(libraryFileInput.files || []);
   if (!files.length) {
-    setLibraryStatus("Selecione uma pasta que contenha arquivos.", true);
+    setLibraryStatus("Selecione ao menos um arquivo.", true);
     return;
   }
   if (!name) {
@@ -270,25 +346,25 @@ async function addLibrary() {
     form.append("relative_paths", relativePathOf(file));
   }
 
-  buttonAddFolder.disabled = true;
+  buttonAddFiles.disabled = true;
   setLibraryStatus(`Enviando ${files.length} arquivo(s)...`);
   try {
     const response = await fetch("/api/libraries/upload", { method: "POST", body: form });
     const result = await response.json();
     if (!response.ok) {
-      setLibraryStatus(result.error || "Não foi possível enviar a pasta.", true);
+      setLibraryStatus(result.error || "Não foi possível enviar os arquivos.", true);
       return;
     }
     window.LIBRARIES.push(result);
     nameInput.value = "";
-    libraryFolderInput.value = "";
+    libraryFileInput.value = "";
     renderLibrary();
     populateLibraryOptions();
     setLibraryStatus(`Biblioteca “${name}” enviada com ${result.files.length} arquivo(s).`);
   } catch (error) {
     setLibraryStatus("Não foi possível conectar ao servidor.", true);
   } finally {
-    buttonAddFolder.disabled = false;
+    buttonAddFiles.disabled = false;
   }
 }
 
@@ -662,19 +738,18 @@ document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
 buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
-buttonAddFolder.addEventListener("click", addLibrary);
-buttonSelectLibraryFolder.addEventListener("click", () => libraryFolderInput.click());
-libraryFolderInput.addEventListener("change", () => {
-  const files = Array.from(libraryFolderInput.files || []);
-  buttonAddFolder.disabled = files.length === 0;
+buttonAddFiles.addEventListener("click", addLibrary);
+buttonSelectLibraryFiles.addEventListener("click", () => libraryFileInput.click());
+libraryFileInput.addEventListener("change", () => {
+  const files = Array.from(libraryFileInput.files || []);
+  buttonAddFiles.disabled = files.length === 0;
   if (files.length) {
-    const folderName = (files[0].webkitRelativePath || files[0].name).split("/")[0];
-    if (folderName && !document.getElementById("library-name").value.trim()) {
-      document.getElementById("library-name").value = folderName;
+    if (!document.getElementById("library-name").value.trim()) {
+      document.getElementById("library-name").value = files[0].name.replace(/\.[^.]+$/, "");
     }
-    setLibraryStatus("Pasta selecionada. Clique em “Enviar pasta” para salvar os arquivos.");
+    setLibraryStatus(`${files.length} arquivo(s) selecionado(s). Clique em “Enviar arquivos”.`);
   } else {
-    setLibraryStatus("Selecione uma pasta que contenha arquivos.", true);
+    setLibraryStatus("Selecione ao menos um arquivo.", true);
   }
 });
 document.getElementById("btn-add-note").addEventListener("click", () => {

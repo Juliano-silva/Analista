@@ -149,10 +149,7 @@ def get_libraries():
 @app.route("/api/libraries/upload", methods=["POST"])
 @login_required
 def upload_library():
-    name = request.form.get("name", "").strip()
     files = list(request.files.getlist("files"))
-    if not name:
-        return jsonify({"error": "Informe o nome da biblioteca."}), 400
     if not files:
         return jsonify({"error": "Selecione ao menos um arquivo."}), 400
 
@@ -163,7 +160,7 @@ def upload_library():
         )
 
     try:
-        library = library_table.create_library(current_user_id(), name, files)
+        library = library_table.create_library(current_user_id(), files)
     except Exception as error:
         app.logger.error("Erro ao enviar biblioteca: %s", error)
         return jsonify({"error": "Não foi possível enviar os arquivos."}), 500
@@ -189,6 +186,19 @@ def delete_library(library_id):
     if not library_table.delete_library(current_user_id(), library_id):
         return jsonify({"error": "Biblioteca não encontrada."}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/libraries/export")
+@login_required
+def export_libraries():
+    archive = library_table.export_archive(current_user_id())
+    if not archive:
+        return jsonify({"error": "Nenhuma imagem para exportar."}), 404
+    return Response(
+        archive,
+        mimetype="application/zip",
+        headers={"Content-Disposition": "attachment; filename=imagens.zip"},
+    )
 
 
 @app.route("/api/libraries/<library_id>/files/<path:file_path>")

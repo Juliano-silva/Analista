@@ -380,6 +380,12 @@ button {
   font-size: 14px;
 }
 
+.library-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .library-items {
   max-height: 520px;
   overflow: auto;
@@ -408,6 +414,29 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.library-thumb {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0f1219;
+}
+
+.image-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.image-zoom-controls span {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
 }
 
 .library-item-row .library-item {
@@ -463,6 +492,19 @@ button {
   font-size: 16px;
 }
 
+.file-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.file-pdf-frame {
+  width: 100%;
+  height: 65vh;
+  border: 0;
+  border-radius: 8px;
+  background: white;
+}
+
 #file-dialog-body {
   max-height: 65vh;
   overflow: auto;
@@ -511,6 +553,7 @@ button {
   overflow: hidden;
   position: relative;
   cursor: grab;
+  background: var(--bg);
 }
 
 .canvas.is-panning,
@@ -520,14 +563,23 @@ button {
 }
 
 .canvas-content {
-  position: fixed;
+  position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.canvas-dots {
+  position: absolute;
+  left: -3000px;
+  top: -3000px;
+  width: 6000px;
+  height: 6000px;
   background-image: radial-gradient(circle, #30384a 1px, transparent 1px);
-  width: 100vw;
-  height: 100vh;
   background-size: 24px 24px;
-  transform-origin: center;
-  transition: transform .18s ease;
+  pointer-events: none;
 }
 
 .canvas-zoom-controls {
@@ -651,6 +703,36 @@ button {
   background: #222b3d;
 }
 
+.world-node.has-image {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 8px 34px;
+}
+
+.world-node-image {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #0f1219;
+  pointer-events: none;
+}
+
+.node-size-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.node-size-controls span {
+  min-width: 48px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .world-node-name {
   font-size: 12px;
   line-height: 1.35;
@@ -664,6 +746,67 @@ button {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 1px;
+}
+
+.world-node-progress {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.list-items {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.list-item-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.list-item-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #cbd3df;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.list-item-check input {
+  accent-color: var(--primary);
+}
+
+.list-item-check .is-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.list-add-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.list-add-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--text);
+  background: #0f1219;
+  outline: none;
+  font-size: 12px;
+}
+
+.list-add-form input:focus {
+  border-color: var(--primary);
 }
 
 .world-inspector {
@@ -801,11 +944,5 @@ dialog select:focus {
 
   .detail-actions {
     grid-column: 1 / -1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .canvas-content {
-    transition: none;
   }
 }

@@ -1,4 +1,7 @@
+import io
+import mimetypes
 import uuid
+import zipfile
 
 from models.supabase_client import STORAGE_BUCKET, supabase
 
@@ -38,11 +41,7 @@ def get_library(owner_id, library_id):
     return response.data[0]["data"] if response.data else None
 
 
-def create_library(owner_id, name, files):
-    name = str(name).strip()[:100]
-    if not name:
-        return None
-
+def create_library(owner_id, files):
     library_id = uuid.uuid4().hex
     prefix = f"{_owner_prefix(owner_id)}/{library_id}"
     stored_files = []
@@ -55,10 +54,18 @@ def create_library(owner_id, name, files):
         relative = "/".join(parts)
         path = f"{prefix}/{relative}"
         file.seek(0)
-        storage.upload(path, file.read(), {"upsert": True})
+        content_type = mimetypes.guess_type(relative)[0] or "application/octet-stream"
+        storage.upload(
+            path,
+            file.read(),
+            {"upsert": "true", "content-type": content_type},
+        )
         stored_files.append({"path": path, "relative": relative, "name": parts[-1]})
 
-    library = {"id": library_id, "name": name, "files": stored_files, "links": []}
+    if not stored_files:
+        return None
+
+    library = {"id": library_id, "files": stored_files, "links": []}
     response = supabase.table("libraries").insert({
         "id": library_id,
         "owner_id": owner_id,
@@ -72,7 +79,6 @@ def update_library(owner_id, library_id, data):
     if not library:
         return None
 
-    name = str(data.get("name", library.get("name", ""))).strip()[:100] or library.get("name", "")
     known_files = {
         item.get("relative") for item in library.get("files", []) if item.get("relative")
     }
@@ -90,7 +96,8 @@ def update_library(owner_id, library_id, data):
             continue
         links.append([a, b])
 
-    updated = {**library, "name": name, "links": links}
+    updated = {**library, "links": links}
+    updated.pop("name", None)
     response = (
         supabase.table("libraries")
         .update({"data": updated})
@@ -129,11 +136,46 @@ def read_file(owner_id, library_id, file_path):
     )
     if not match:
         return None, None
-    file_path = match["path"]
-    if not match:
-        return None, None
     try:
-        content = storage.download(file_path)
+        content = storage.download(match["path"])
     except Exception:
         return None, None
     return match["name"], content
+
+
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif", ".tif", ".tiff")
+
+
+def _is_image(item):
+    name = str(item.get("name") or item.get("relative") or item.get("path") or "")
+    return name.lower().endswith(IMAGE_EXTENSIONS)
+
+
+def export_archive(owner_id):
+    libraries = list_libraries(owner_id)
+    if not libraries:
+        return None
+    buffer = io.BytesIO()
+    written = 0
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for library in libraries:
+            for item in library.get("files", []):
+                path = item.get("path")
+                if not path or not _is_image(item):
+                    continue
+                try:
+                    content = storage.download(path)
+                except Exception:
+                    continue
+                name = item.get("relative") or item.get("name") or path.rsplit("/", 1)[-1]
+                entry = name
+                index = 1
+                while entry in archive.namelist():
+                    base, _, ext = name.rpartition(".")
+                    entry = f"{base or name} ({index}){'.' + ext if base else ''}"
+                    index += 1
+                archive.writestr(entry, content)
+                written += 1
+    if not written:
+        return None
+    return buffer.getvalue()

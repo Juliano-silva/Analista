@@ -43,7 +43,6 @@
       <div class="topbar-actions">
         <span class="user-email" id="user-email">{{ user_email | default('') }}</span>
         <button class="btn btn-ghost" id="btn-logout" type="button">Sair</button>
-        <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
       </div>
     </header>
 
@@ -54,6 +53,7 @@
             <span class="eyebrow">Área principal</span>
             <h2>Meus mundos</h2>
           </div>
+          <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
         </div>
         <div class="world-grid" id="world-grid"></div>
       </section>
@@ -66,10 +66,10 @@
           </div>
         </div>
         <div class="library-toolbar">
-          <input type="text" id="library-name" maxlength="100" placeholder="Nome da biblioteca" aria-label="Nome da biblioteca" />
-          <input type="file" id="library-file-picker" multiple hidden aria-label="Selecionar arquivos do computador" />
+          <input type="file" id="library-file-picker" multiple hidden accept=".pdf,.txt,.md,.csv,.json,.xml,.html,.css,.js,.py,.doc,.docx,image/*" aria-label="Selecionar arquivos do computador" />
           <button class="btn" id="btn-select-library-files" type="button">Selecionar arquivos</button>
           <button class="btn" id="btn-upload-files" type="button" disabled>Enviar arquivos</button>
+          <button class="btn" id="btn-export-library" type="button">Exportar imagens</button>
         </div>
         <p class="library-status" id="library-status" role="status" aria-live="polite"></p>
         <div class="library-grid" id="library-grid"></div>
@@ -83,7 +83,8 @@
           </div>
           <div class="detail-actions">
             <button class="btn" id="btn-add-note" type="button">+ Nota</button>
-            <button class="btn" id="btn-add-folder" type="button">+ Pasta</button>
+            <button class="btn" id="btn-add-folder" type="button">+ Arquivo</button>
+            <button class="btn" id="btn-add-list" type="button">+ Lista</button>
             <button class="btn btn-danger" id="btn-delete-world" type="button">Excluir</button>
           </div>
         </div>
@@ -95,6 +96,7 @@
               <button class="btn" id="btn-zoom-in" type="button" aria-label="Aumentar zoom">+</button>
             </div>
             <div class="canvas-content" id="canvas-content">
+              <div class="canvas-dots" aria-hidden="true"></div>
               <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
             </div>
           </div>
@@ -120,16 +122,16 @@
 
     <dialog id="folder-dialog">
       <form id="folder-form" method="dialog">
-        <h2>Adicionar pasta</h2>
+        <h2>Adicionar arquivo</h2>
         <label>Biblioteca
           <select id="folder-library" disabled></select>
         </label>
-        <label>Pasta
+        <label>Arquivo
           <select id="folder-name" required disabled></select>
         </label>
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-cancel-folder" type="button">Cancelar</button>
-          <button class="btn btn-primary" type="submit">Adicionar pasta</button>
+          <button class="btn btn-primary" type="submit">Adicionar arquivo</button>
         </div>
       </form>
     </dialog>
@@ -138,10 +140,32 @@
       <div class="file-dialog-content">
         <div class="file-dialog-heading">
           <h2 id="file-dialog-title">Arquivo</h2>
-          <button class="btn btn-ghost" id="btn-close-file" type="button">Fechar</button>
+          <div class="file-dialog-actions">
+            <span class="image-zoom-controls hidden" id="image-zoom-controls">
+              <button class="btn btn-small" id="btn-image-zoom-out" type="button" aria-label="Diminuir imagem">−</button>
+              <span id="image-zoom-level" aria-live="polite">100%</span>
+              <button class="btn btn-small" id="btn-image-zoom-in" type="button" aria-label="Aumentar imagem">+</button>
+            </span>
+            <button class="btn" id="btn-download-file" type="button">Baixar</button>
+            <button class="btn btn-ghost" id="btn-close-file" type="button">Fechar</button>
+          </div>
         </div>
         <pre id="file-dialog-body"></pre>
       </div>
+    </dialog>
+
+    <dialog id="prompt-dialog">
+      <form id="prompt-form" method="dialog">
+        <h2 id="prompt-title">Informe um valor</h2>
+        <p id="prompt-message" class="prompt-message"></p>
+        <label id="prompt-input-label"><span id="prompt-input-text">Valor</span>
+          <input type="text" id="prompt-input" maxlength="120" autocomplete="off">
+        </label>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="btn-prompt-cancel" type="button">Cancelar</button>
+          <button class="btn btn-primary" id="btn-prompt-confirm" type="submit">Confirmar</button>
+        </div>
+      </form>
     </dialog>
   </div>
 

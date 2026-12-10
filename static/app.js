@@ -20,8 +20,20 @@ const authForm = document.getElementById("auth-form");
 const authStatus = document.getElementById("auth-status");
 const authSubmit = document.getElementById("auth-submit");
 const fileDialog = document.getElementById("file-dialog");
+const buttonDownloadFile = document.getElementById("btn-download-file");
+const promptDialog = document.getElementById("prompt-dialog");
+const promptForm = document.getElementById("prompt-form");
+const promptInput = document.getElementById("prompt-input");
+const buttonPromptCancel = document.getElementById("btn-prompt-cancel");
+const buttonPromptConfirm = document.getElementById("btn-prompt-confirm");
+const IMAGE_PATTERN = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$/i;
+const MIN_NODE_WIDTH = 120;
+const MAX_NODE_WIDTH = 480;
+const NODE_WIDTH_STEP = 60;
+let imageZoom = 1;
 
 let authMode = "login";
+let activeFile = null;
 
 let worlds = [];
 let currentWorld = null;
@@ -103,6 +115,41 @@ function escapeHtml(value) {
   const span = document.createElement("span");
   span.textContent = String(value ?? "");
   return span.innerHTML;
+}
+
+function askUser({ title, message = "", label = "Valor", value = "", withInput = true, confirmText = "Confirmar" }) {
+  document.getElementById("prompt-title").textContent = title;
+  document.getElementById("prompt-message").textContent = message;
+  document.getElementById("prompt-message").classList.toggle("hidden", !message);
+  document.getElementById("prompt-input-label").classList.toggle("hidden", !withInput);
+  document.getElementById("prompt-input-text").textContent = label;
+  promptInput.value = value;
+  buttonPromptConfirm.textContent = confirmText;
+  return new Promise((resolve) => {
+    const finish = (result) => {
+      promptForm.removeEventListener("submit", onSubmit);
+      buttonPromptCancel.removeEventListener("click", onCancel);
+      promptDialog.removeEventListener("close", onClose);
+      if (promptDialog.open) promptDialog.close();
+      resolve(result);
+    };
+    const onSubmit = (event) => {
+      event.preventDefault();
+      finish(withInput ? promptInput.value.trim() : true);
+    };
+    const onCancel = () => finish(null);
+    const onClose = () => finish(null);
+    promptForm.addEventListener("submit", onSubmit);
+    buttonPromptCancel.addEventListener("click", onCancel);
+    promptDialog.addEventListener("close", onClose);
+    promptDialog.showModal();
+    if (withInput) {
+      promptInput.focus();
+      promptInput.select();
+    } else {
+      buttonPromptConfirm.focus();
+    }
+  });
 }
 
 function setAuthStatus(message, isError = false) {
@@ -197,56 +244,42 @@ function renderWorldCards() {
   });
 }
 
+function libraryEntries() {
+  return (window.LIBRARIES || []).flatMap((library) =>
+    (library.files || []).map((item, index) => ({ library, file: item, index })),
+  );
+}
+
 function renderLibrary() {
-  const libraries = window.LIBRARIES || [];
-  if (!libraries.length) {
+  const entries = libraryEntries();
+  if (!entries.length) {
     libraryGrid.innerHTML = '<div class="inspector-empty">Envie arquivos para começar.</div>';
     return;
   }
 
-  libraryGrid.innerHTML = libraries.map((library) => {
-    const links = Array.isArray(library.links) ? library.links : [];
-    return `
-    <section class="library-card">
-      <div class="library-card-heading">
-        <h3>${escapeHtml(library.name)}</h3>
-        <button class="btn btn-ghost btn-small" type="button" data-delete-library="${escapeHtml(library.id)}" aria-label="Excluir biblioteca">✕</button>
-      </div>
-      <div class="library-items">
-        ${(library.files || []).map((item, index) => {
-          const relative = item.relative || item.name;
-          const isLinking = linkingFile && linkingFile.libraryId === library.id && linkingFile.relative === relative;
-          return `
-          <div class="library-item-row">
-            <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
-              <span>📄</span><span>${escapeHtml(relative)}</span>
-            </button>
-            <button class="btn btn-ghost btn-small library-connect${isLinking ? " is-linking" : ""}" type="button" data-connect-library="${escapeHtml(library.id)}" data-connect-file="${escapeHtml(relative)}" aria-label="Conectar ${escapeHtml(relative)}">🔗</button>
-          </div>`;
-        }).join("") || '<div class="inspector-empty">Nenhum arquivo</div>'}
-      </div>
-      <div class="library-links">
-        <h4>Conexões (${links.length})</h4>
-        ${links.map((link, index) => `
-          <div class="library-link">
-            <span>${escapeHtml(link[0])} ↔ ${escapeHtml(link[1])}</span>
-            <button class="btn btn-ghost btn-small" type="button" data-link-library="${escapeHtml(library.id)}" data-remove-link="${index}" aria-label="Remover conexão">✕</button>
-          </div>`).join("") || '<div class="inspector-empty">Nenhuma conexão</div>'}
-      </div>
-    </section>`;
-  }).join("");
+  libraryGrid.innerHTML = `
+    <div class="library-list">
+      ${entries.map(({ library, file, index }) => {
+        const relative = file.relative || file.name;
+        const icon = IMAGE_PATTERN.test(file.name || relative)
+          ? `<img class="library-thumb" src="${escapeHtml(fileUrl(library.id, file))}" alt="${escapeHtml(relative)}" loading="lazy">`
+          : `<span>${/\.pdf$/i.test(file.name || relative) ? "📕" : "📄"}</span>`;
+        return `
+        <div class="library-item-row">
+          <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
+            ${icon}<span>${escapeHtml(relative)}</span>
+          </button>
+          <a class="btn btn-ghost btn-small" href="${escapeHtml(fileUrl(library.id, file))}" download="${escapeHtml(file.name || "arquivo")}" aria-label="Baixar ${escapeHtml(relative)}">Baixar</a>
+          <button class="btn btn-ghost btn-small" type="button" data-delete-library="${escapeHtml(library.id)}" aria-label="Excluir arquivo">✕</button>
+        </div>`;
+      }).join("")}
+    </div>`;
 
   libraryGrid.querySelectorAll("[data-file-index]").forEach((button) => {
     button.addEventListener("click", () => openLibraryFile(button.dataset.libraryId, Number(button.dataset.fileIndex)));
   });
   libraryGrid.querySelectorAll("[data-delete-library]").forEach((button) => {
     button.addEventListener("click", () => deleteLibrary(button.dataset.deleteLibrary));
-  });
-  libraryGrid.querySelectorAll("[data-connect-library]").forEach((button) => {
-    button.addEventListener("click", () => connectLibraryFile(button.dataset.connectLibrary, button.dataset.connectFile));
-  });
-  libraryGrid.querySelectorAll("[data-remove-link]").forEach((button) => {
-    button.addEventListener("click", () => removeLibraryLink(button.dataset.linkLibrary, Number(button.dataset.removeLink)));
   });
 }
 
@@ -291,7 +324,7 @@ async function saveLibrary(library) {
     const response = await fetch(`/api/libraries/${encodeURIComponent(library.id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: library.name, links: library.links || [] }),
+      body: JSON.stringify({ links: library.links || [] }),
     });
     if (!response.ok) {
       setLibraryStatus("Não foi possível salvar as conexões.", true);
@@ -315,7 +348,6 @@ async function loadLibraries() {
   window.LIBRARIES = await response.json();
   renderLibrary();
   populateLibraryOptions();
-  setLibraryStatus("Selecione arquivos do computador para enviar.");
 }
 
 function relativePathOf(file) {
@@ -323,24 +355,13 @@ function relativePathOf(file) {
 }
 
 async function addLibrary() {
-  const nameInput = document.getElementById("library-name");
-  const name = nameInput.value.trim();
   const files = Array.from(libraryFileInput.files || []);
   if (!files.length) {
     setLibraryStatus("Selecione ao menos um arquivo.", true);
     return;
   }
-  if (!name) {
-    setLibraryStatus("Informe um nome para a biblioteca.", true);
-    return;
-  }
-  if ((window.LIBRARIES || []).some((library) => library.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-    setLibraryStatus("Já existe uma biblioteca com esse nome.", true);
-    return;
-  }
 
   const form = new FormData();
-  form.append("name", name);
   for (const file of files) {
     form.append("files", file);
     form.append("relative_paths", relativePathOf(file));
@@ -356,11 +377,11 @@ async function addLibrary() {
       return;
     }
     window.LIBRARIES.push(result);
-    nameInput.value = "";
     libraryFileInput.value = "";
+    buttonAddFiles.disabled = true;
     renderLibrary();
     populateLibraryOptions();
-    setLibraryStatus(`Biblioteca “${name}” enviada com ${result.files.length} arquivo(s).`);
+    setLibraryStatus(`${result.files.length} arquivo(s) enviado(s).`);
   } catch (error) {
     setLibraryStatus("Não foi possível conectar ao servidor.", true);
   } finally {
@@ -369,7 +390,13 @@ async function addLibrary() {
 }
 
 async function deleteLibrary(id) {
-  if (!confirm("Excluir esta biblioteca e todos os seus arquivos?")) return;
+  const confirmed = await askUser({
+    title: "Excluir arquivos",
+    message: "Excluir esta biblioteca e todos os seus arquivos?",
+    withInput: false,
+    confirmText: "Excluir",
+  });
+  if (!confirmed) return;
   const response = await fetch(`/api/libraries/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok) return;
   window.LIBRARIES = (window.LIBRARIES || []).filter((library) => library.id !== id);
@@ -377,15 +404,44 @@ async function deleteLibrary(id) {
   populateLibraryOptions();
 }
 
+function fileUrl(libraryId, file) {
+  return `/api/libraries/${encodeURIComponent(libraryId)}/files/${encodeURI(file.relative || file.path)}`;
+}
+
 async function openLibraryFile(libraryId, index) {
   const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
   const file = library?.files?.[index];
   if (!file) return;
-  const response = await fetch(
-    `/api/libraries/${encodeURIComponent(libraryId)}/files/${file.relative || file.path}`,
-  );
+  activeFile = { libraryId, file };
+  buttonDownloadFile.disabled = false;
   const body = document.getElementById("file-dialog-body");
   document.getElementById("file-dialog-title").textContent = file.name;
+  const url = fileUrl(libraryId, file);
+  const zoomControls = document.getElementById("image-zoom-controls");
+  if (IMAGE_PATTERN.test(file.name || file.relative || "")) {
+    body.textContent = "";
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = file.name;
+    image.className = "file-image-preview";
+    body.appendChild(image);
+    zoomControls.classList.remove("hidden");
+    setImageZoom(1);
+    fileDialog.showModal();
+    return;
+  }
+  zoomControls.classList.add("hidden");
+  if (/\.pdf$/i.test(file.name || file.relative || "")) {
+    body.textContent = "";
+    const frame = document.createElement("iframe");
+    frame.src = url;
+    frame.title = file.name;
+    frame.className = "file-pdf-frame";
+    body.appendChild(frame);
+    fileDialog.showModal();
+    return;
+  }
+  const response = await fetch(url);
   if (!response.ok) {
     body.textContent = "Não foi possível ler o arquivo.";
   } else {
@@ -393,6 +449,38 @@ async function openLibraryFile(libraryId, index) {
     body.textContent = content.length > 100000 ? `${content.slice(0, 100000)}\n\n[arquivo truncado]` : content;
   }
   fileDialog.showModal();
+}
+
+function setImageZoom(value) {
+  imageZoom = Math.min(3, Math.max(0.25, Math.round(value * 100) / 100));
+  const image = document.querySelector(".file-image-preview");
+  if (image) image.style.zoom = imageZoom;
+  document.getElementById("image-zoom-level").textContent = `${Math.round(imageZoom * 100)}%`;
+}
+
+function downloadActiveFile() {
+  if (!activeFile) return;
+  const link = document.createElement("a");
+  link.href = fileUrl(activeFile.libraryId, activeFile.file);
+  link.download = activeFile.file.name || "arquivo";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function exportLibrary() {
+  const hasImages = libraryEntries().some(({ file }) => IMAGE_PATTERN.test(file.name || file.relative || ""));
+  if (!hasImages) {
+    setLibraryStatus("Não há imagens para exportar.", true);
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = "/api/libraries/export";
+  link.download = "imagens.zip";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setLibraryStatus("Exportando as imagens em um .zip.");
 }
 
 async function createWorld(event) {
@@ -463,6 +551,18 @@ async function saveCurrentWorld() {
   });
 }
 
+function clampNodeWidth(value) {
+  const width = Number(value) || 150;
+  return Math.min(MAX_NODE_WIDTH, Math.max(MIN_NODE_WIDTH, width));
+}
+
+function nodeImage(node) {
+  if (node.type !== "file" || !IMAGE_PATTERN.test(node.name || "")) return null;
+  const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
+  const file = (library?.files || []).find((item) => (item.relative || item.name) === node.name);
+  return file ? fileUrl(library.id, file) : null;
+}
+
 function renderWorldCanvas() {
   currentWorld.nodes = Array.isArray(currentWorld.nodes) ? currentWorld.nodes : [];
   currentWorld.links = Array.isArray(currentWorld.links) ? currentWorld.links : [];
@@ -474,13 +574,19 @@ function renderWorldCanvas() {
     el.dataset.id = node.id;
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
+    el.style.width = `${clampNodeWidth(node.width)}px`;
     el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
     el.classList.toggle("selected", node.id === selectedNodeId);
     el.classList.toggle("linking", node.id === linkingFrom);
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
+    const imageUrl = nodeImage(node);
+    el.classList.toggle("has-image", Boolean(imageUrl));
+    const visual = imageUrl
+      ? `<img class="world-node-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(node.name)}" draggable="false">`
+      : `<span class="world-node-icon">${nodeIcon(node)}</span>`;
     el.innerHTML = `
-      <span class="world-node-icon">${node.type === "folder" ? "📁" : "📝"}</span>
-      <span class="world-node-name"><small class="world-node-type">${node.type === "folder" ? "Pasta" : "Nota"}</small>${escapeHtml(node.name)}</span>
+      ${visual}
+      <span class="world-node-name"><small class="world-node-type">${nodeTypeLabel(node)}</small>${escapeHtml(node.name)}${node.type === "list" ? listProgress(node) : ""}</span>
       <button class="node-connect" type="button" aria-label="Conectar ${escapeHtml(node.name)}">${connectionMode && node.id === linkingFrom ? "Selecionado" : "Conectar"}</button>`;
     el.addEventListener("pointerdown", startDrag);
     el.addEventListener("click", () => handleNodeClick(node.id));
@@ -494,6 +600,31 @@ function renderWorldCanvas() {
   }
   drawWorldWires();
   renderInspector();
+}
+
+function nodeIcon(node) {
+  if (node.type === "folder") return "📁";
+  if (node.type === "file") {
+    if (IMAGE_PATTERN.test(node.name || "")) return "🖼️";
+    if (/\.pdf$/i.test(node.name || "")) return "📕";
+    return "📄";
+  }
+  if (node.type === "list") return "☑️";
+  return "📝";
+}
+
+function nodeTypeLabel(node) {
+  if (node.type === "folder") return "Pasta";
+  if (node.type === "file") return "Arquivo";
+  if (node.type === "list") return "Lista";
+  return "Nota";
+}
+
+function listProgress(node) {
+  const items = Array.isArray(node.items) ? node.items : [];
+  if (!items.length) return "";
+  const done = items.filter((item) => item.done).length;
+  return `<small class="world-node-progress">${done}/${items.length} concluído(s)</small>`;
 }
 
 function handleNodeClick(id) {
@@ -610,15 +741,40 @@ function renderInspector() {
     .map((id) => currentWorld.nodes.find((item) => item.id === id))
     .filter(Boolean);
 
+  const listItems = Array.isArray(node.items) ? node.items : [];
   worldInspector.innerHTML = `
-    <span class="world-node-type">${node.type === "folder" ? "Pasta" : "Nota"}</span>
+    <span class="world-node-type">${nodeTypeLabel(node)}</span>
     <h3 contenteditable="true" id="inspector-name">${escapeHtml(node.name)}</h3>
     <label class="color-control" for="node-color">Fundo do card
       <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
     </label>
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
+    ${node.type === "file" ? `
+      <button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>
+      <h4>Tamanho do card</h4>
+      <div class="node-size-controls">
+        <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
+        <span id="node-size-level">${clampNodeWidth(node.width)}px</span>
+        <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
+      </div>` : ""}
+    ${node.type === "list" ? `
+      <h4>Itens da lista</h4>
+      <div class="list-items">
+        ${listItems.map((item, index) => `
+          <div class="list-item-row">
+            <label class="list-item-check">
+              <input type="checkbox" data-list-toggle="${index}" ${item.done ? "checked" : ""}>
+              <span class="${item.done ? "is-done" : ""}">${escapeHtml(item.text)}</span>
+            </label>
+            <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
+          </div>`).join("") || '<div class="inspector-empty">Nenhum item</div>'}
+      </div>
+      <form class="list-add-form" id="list-add-form">
+        <input type="text" id="list-new-item" placeholder="Novo item" maxlength="120" required>
+        <button class="btn btn-primary btn-small" type="submit">Adicionar</button>
+      </form>` : ""}
     <h4>Conexões (${connections.length})</h4>
-    ${connections.map((item) => `<div class="inspector-row">${item.type === "folder" ? "📁" : "📝"} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
+    ${connections.map((item) => `<div class="inspector-row">${nodeIcon(item)} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
     <button class="btn btn-danger" id="btn-remove-node" type="button" style="margin-top:16px">Remover ponto</button>`;
 
   document.getElementById("inspector-name").addEventListener("blur", (event) => {
@@ -632,6 +788,44 @@ function renderInspector() {
     if (card) card.style.backgroundColor = node.color;
   });
   document.getElementById("node-color").addEventListener("change", saveCurrentWorld);
+  if (node.type === "list") {
+    node.items = listItems;
+    worldInspector.querySelectorAll("[data-list-toggle]").forEach((checkbox) => {
+      checkbox.addEventListener("change", () => {
+        node.items[Number(checkbox.dataset.listToggle)].done = checkbox.checked;
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+    });
+    worldInspector.querySelectorAll("[data-list-remove]").forEach((button) => {
+      button.addEventListener("click", () => {
+        node.items.splice(Number(button.dataset.listRemove), 1);
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+    });
+    document.getElementById("list-add-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const input = document.getElementById("list-new-item");
+      const text = input.value.trim();
+      if (!text) return;
+      node.items.push({ text, done: false });
+      saveCurrentWorld();
+      renderWorldCanvas();
+    });
+  }
+  const openNodeFile = document.getElementById("btn-open-node-file");
+  if (openNodeFile) {
+    openNodeFile.addEventListener("click", () => {
+      const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
+      const index = (library?.files || []).findIndex(
+        (item) => (item.relative || item.name) === node.name,
+      );
+      if (index >= 0) openLibraryFile(library.id, index);
+    });
+    document.getElementById("btn-node-smaller").addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
+    document.getElementById("btn-node-bigger").addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
+  }
   document.getElementById("btn-remove-node").addEventListener("click", () => {
     currentWorld.nodes = currentWorld.nodes.filter((item) => item.id !== node.id);
     currentWorld.links = currentWorld.links.filter((link) => !link.includes(node.id));
@@ -683,8 +877,20 @@ function startDrag(event) {
   el.addEventListener("pointerup", up);
 }
 
+function resizeNode(node, delta) {
+  node.width = clampNodeWidth((Number(node.width) || 150) + delta);
+  saveCurrentWorld();
+  renderWorldCanvas();
+}
+
 async function deleteCurrentWorld() {
-  if (!confirm(`Excluir o mundo “${currentWorld.name}”?`)) return;
+  const confirmed = await askUser({
+    title: "Excluir mundo",
+    message: `Excluir o mundo “${currentWorld.name}”?`,
+    withInput: false,
+    confirmText: "Excluir",
+  });
+  if (!confirmed) return;
   await fetch(`/api/worlds/${currentWorld.id}`, { method: "DELETE" });
   worlds = worlds.filter((world) => world.id !== currentWorld.id);
   currentWorld = null;
@@ -710,12 +916,13 @@ function populateLibraryOptions() {
   const select = document.getElementById("folder-library");
   const libraries = window.LIBRARIES || [];
   select.replaceChildren();
-  for (const library of libraries) {
+  libraries.forEach((library, index) => {
     const option = document.createElement("option");
     option.value = library.id;
-    option.textContent = library.name;
+    const first = library.files?.[0]?.relative || library.files?.[0]?.name;
+    option.textContent = first ? `Envio ${index + 1} — ${first}` : `Envio ${index + 1}`;
     select.appendChild(option);
-  }
+  });
   select.disabled = libraries.length === 0;
   if (libraries.length) {
     populateFolderOptions(libraries[0].id);
@@ -730,6 +937,9 @@ document.getElementById("tab-signup").addEventListener("click", () => setAuthMod
 authForm.addEventListener("submit", submitAuth);
 document.getElementById("btn-logout").addEventListener("click", logout);
 document.getElementById("btn-close-file").addEventListener("click", () => fileDialog.close());
+buttonDownloadFile.addEventListener("click", downloadActiveFile);
+document.getElementById("btn-image-zoom-out").addEventListener("click", () => setImageZoom(imageZoom - 0.25));
+document.getElementById("btn-image-zoom-in").addEventListener("click", () => setImageZoom(imageZoom + 0.25));
 document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
 document.getElementById("tab-library").addEventListener("click", () => showView("library"));
 document.getElementById("btn-new-world").addEventListener("click", () => worldDialog.showModal());
@@ -739,22 +949,24 @@ document.getElementById("btn-delete-world").addEventListener("click", deleteCurr
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
 buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
 buttonAddFiles.addEventListener("click", addLibrary);
+document.getElementById("btn-export-library").addEventListener("click", exportLibrary);
 buttonSelectLibraryFiles.addEventListener("click", () => libraryFileInput.click());
 libraryFileInput.addEventListener("change", () => {
   const files = Array.from(libraryFileInput.files || []);
   buttonAddFiles.disabled = files.length === 0;
   if (files.length) {
-    if (!document.getElementById("library-name").value.trim()) {
-      document.getElementById("library-name").value = files[0].name.replace(/\.[^.]+$/, "");
-    }
     setLibraryStatus(`${files.length} arquivo(s) selecionado(s). Clique em “Enviar arquivos”.`);
   } else {
     setLibraryStatus("Selecione ao menos um arquivo.", true);
   }
 });
-document.getElementById("btn-add-note").addEventListener("click", () => {
-  const name = prompt("Texto da nota:");
-  if (name?.trim()) addNode("note", name.trim());
+document.getElementById("btn-add-note").addEventListener("click", async () => {
+  const name = await askUser({ title: "Nova nota", label: "Texto da nota", confirmText: "Criar nota" });
+  if (name) addNode("note", name);
+});
+document.getElementById("btn-add-list").addEventListener("click", async () => {
+  const name = await askUser({ title: "Nova lista", label: "Nome da lista", confirmText: "Criar lista" });
+  if (name) addNode("list", name, { items: [] });
 });
 document.getElementById("btn-add-folder").addEventListener("click", () => {
   const librarySelect = document.getElementById("folder-library");
@@ -768,7 +980,7 @@ document.getElementById("folder-form").addEventListener("submit", (event) => {
   const librarySelect = document.getElementById("folder-library");
   const folderSelect = document.getElementById("folder-name");
   if (folderSelect.value) {
-    addNode("folder", folderSelect.value, {
+    addNode("file", folderSelect.value, {
       library: librarySelect.options[librarySelect.selectedIndex].text,
       libraryId: librarySelect.value,
     });

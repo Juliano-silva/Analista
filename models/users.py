@@ -1,40 +1,54 @@
-from models.supabase_client import auth_client, supabase
+import uuid
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from models.supabase_client import supabase
+
+
+def find_by_email(email):
+    response = (
+        supabase.table("users")
+        .select("*")
+        .eq("email", email)
+        .limit(1)
+        .execute()
+    )
+    return response.data[0] if response.data else None
 
 
 def sign_up(email, password):
-    response = supabase.auth.admin.create_user({
+    if find_by_email(email):
+        raise RuntimeError("Já existe uma conta com este e-mail.")
+    user = {
+        "id": uuid.uuid4().hex,
         "email": email,
-        "password": password,
-        "email_confirm": True,
-    })
-    if response.user is None:
+        "password_hash": generate_password_hash(password),
+    }
+    response = supabase.table("users").insert(user).execute()
+    if not response.data:
         raise RuntimeError("Não foi possível criar a conta.")
-    return response.user
+    return response.data[0]
 
 
 def sign_in(email, password):
-    response = auth_client.auth.sign_in_with_password({
-        "email": email,
-        "password": password,
-    })
-    if response.session is None or response.user is None:
+    user = find_by_email(email)
+    if not user or not check_password_hash(user.get("password_hash") or "", password):
         raise RuntimeError("E-mail ou senha inválidos.")
-    return response.user, response.session.access_token, response.session.refresh_token
+    return user
 
 
-def sign_out(access_token, refresh_token):
-    try:
-        auth_client.auth.set_session(access_token, refresh_token)
-        auth_client.auth.sign_out()
-    except Exception:
-        pass
+def sign_out():
+    return None
 
 
-def get_user(access_token):
-    if not access_token:
+def get_user(user_id):
+    if not user_id:
         return None
-    try:
-        response = auth_client.auth.get_user(access_token)
-    except Exception:
-        return None
-    return response.user if response else None
+    response = (
+        supabase.table("users")
+        .select("*")
+        .eq("id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return response.data[0] if response.data else None

@@ -19,14 +19,14 @@ app.secret_key = __import__("os").getenv("FLASK_SECRET_KEY", "dev-secret-change-
 
 
 def current_user_id():
-    access_token = session.get("access_token")
-    if not access_token:
+    user_id = session.get("user_id")
+    if not user_id:
         return None
-    user = users_table.get_user(access_token)
+    user = users_table.get_user(user_id)
     if not user:
         session.clear()
         return None
-    return user.id
+    return user["id"]
 
 
 def login_required(view):
@@ -72,18 +72,17 @@ def login():
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
     try:
-        user, access_token, refresh_token = users_table.sign_in(email, password)
+        user = users_table.sign_in(email, password)
     except Exception as error:
         return jsonify({"error": str(error)}), 401
-    session["access_token"] = access_token
-    session["refresh_token"] = refresh_token
-    session["email"] = user.email
-    return jsonify({"ok": True, "email": user.email})
+    session["user_id"] = user["id"]
+    session["email"] = user["email"]
+    return jsonify({"ok": True, "email": user["email"]})
 
 
 @app.route("/api/auth/logout", methods=["POST"])
 def logout():
-    users_table.sign_out(session.get("access_token"), session.get("refresh_token"))
+    users_table.sign_out()
     session.clear()
     return jsonify({"ok": True})
 

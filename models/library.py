@@ -1,11 +1,15 @@
 import io
+import ipaddress
 import mimetypes
+import socket
+import urllib.parse
+import urllib.request
 import uuid
-import zipfile
 
 from models.supabase_client import STORAGE_BUCKET, supabase
 
 storage = supabase.storage.from_(STORAGE_BUCKET)
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 def _safe_path(value):
@@ -65,64 +69,13 @@ def create_library(owner_id, files):
     if not stored_files:
         return None
 
-    library = {"id": library_id, "files": stored_files, "links": []}
+    library = {"id": library_id, "files": stored_files}
     response = supabase.table("libraries").insert({
         "id": library_id,
         "owner_id": owner_id,
         "data": library,
     }).execute()
     return library if response.data else None
-
-
-def update_library(owner_id, library_id, data):
-    library = get_library(owner_id, library_id)
-    if not library:
-        return None
-
-    known_files = {
-        item.get("relative") for item in library.get("files", []) if item.get("relative")
-    }
-    links = []
-    raw_links = data.get("links", library.get("links", []))
-    if not isinstance(raw_links, list):
-        raw_links = library.get("links", [])
-    for link in raw_links:
-        if not isinstance(link, (list, tuple)) or len(link) != 2:
-            continue
-        a, b = link
-        if a not in known_files or b not in known_files or a == b:
-            continue
-        if [b, a] in links or [a, b] in links:
-            continue
-        links.append([a, b])
-
-    updated = {**library, "links": links}
-    updated.pop("name", None)
-    response = (
-        supabase.table("libraries")
-        .update({"data": updated})
-        .eq("id", library_id)
-        .eq("owner_id", owner_id)
-        .execute()
-    )
-    return updated if response.data else None
-
-
-def delete_library(owner_id, library_id):
-    library = get_library(owner_id, library_id)
-    if not library:
-        return False
-    paths = [item["path"] for item in library.get("files", []) if item.get("path")]
-    if paths:
-        storage.remove(paths)
-    (
-        supabase.table("libraries")
-        .delete()
-        .eq("id", library_id)
-        .eq("owner_id", owner_id)
-        .execute()
-    )
-    return True
 
 
 def read_file(owner_id, library_id, file_path):
@@ -143,39 +96,50 @@ def read_file(owner_id, library_id, file_path):
     return match["name"], content
 
 
-IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif", ".tif", ".tiff")
+class _DownloadedFile:
+    def __init__(self, name, content):
+        self.filename = name
+        self.webkit_relative_path = name
+        self._buffer = io.BytesIO(content)
+
+    def seek(self, position):
+        return self._buffer.seek(position)
+
+    def read(self):
+        return self._buffer.read()
 
 
-def _is_image(item):
-    name = str(item.get("name") or item.get("relative") or item.get("path") or "")
-    return name.lower().endswith(IMAGE_EXTENSIONS)
+def _ensure_public_host(hostname):
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(hostname, None)}
+    except OSError as error:
+        raise ValueError("Não foi possível acessar esse link.") from error
+    for address in addresses:
+        if not ipaddress.ip_address(address.split("%", 1)[0]).is_global:
+            raise ValueError("Esse link não é permitido.")
 
 
-def export_archive(owner_id):
-    libraries = list_libraries(owner_id)
-    if not libraries:
-        return None
-    buffer = io.BytesIO()
-    written = 0
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for library in libraries:
-            for item in library.get("files", []):
-                path = item.get("path")
-                if not path or not _is_image(item):
-                    continue
-                try:
-                    content = storage.download(path)
-                except Exception:
-                    continue
-                name = item.get("relative") or item.get("name") or path.rsplit("/", 1)[-1]
-                entry = name
-                index = 1
-                while entry in archive.namelist():
-                    base, _, ext = name.rpartition(".")
-                    entry = f"{base or name} ({index}){'.' + ext if base else ''}"
-                    index += 1
-                archive.writestr(entry, content)
-                written += 1
-    if not written:
-        return None
-    return buffer.getvalue()
+def _download_image(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Informe um link http(s) válido.")
+    _ensure_public_host(parsed.hostname)
+    request = urllib.request.Request(url, headers={"User-Agent": "MiniMundinhos/1.0"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        content_type = (response.headers.get_content_type() or "").lower()
+        if not content_type.startswith("image/"):
+            raise ValueError("O link não aponta para uma imagem.")
+        content = response.read(MAX_IMAGE_BYTES + 1)
+    if len(content) > MAX_IMAGE_BYTES:
+        raise ValueError("A imagem passa do limite de 20 MB.")
+    if not content:
+        raise ValueError("A imagem está vazia.")
+    name = _safe_path(urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1])) or "imagem"
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    extension = mimetypes.guess_extension(content_type) or ""
+    return f"{stem}{extension}", content
+
+
+def create_from_url(owner_id, url):
+    name, content = _download_image(url)
+    return create_library(owner_id, [_DownloadedFile(name, content)])

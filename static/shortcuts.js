@@ -13,7 +13,6 @@ document.addEventListener("keydown", (event) => {
   const key = event.key;
   const lower = key.toLowerCase();
   const detailVisible = shortcuts.isDetailVisible();
-  const libraryVisible = shortcuts.isLibraryVisible();
   const worldsVisible = shortcuts.isWorldsVisible();
 
   if ((event.ctrlKey || event.metaKey) && lower === "s") {
@@ -59,7 +58,7 @@ document.addEventListener("keydown", (event) => {
     }
     if (lower === "f") {
       event.preventDefault();
-      shortcuts.clickAddFolder();
+      shortcuts.openImagePicker();
       return;
     }
     if (lower === "c" && shortcuts.selectedNodeId()) {
@@ -113,16 +112,6 @@ document.addEventListener("keydown", (event) => {
     if (lower === "n") {
       event.preventDefault();
       shortcuts.openWorldDialog();
-    }
-  } else if (libraryVisible) {
-    if (lower === "u") {
-      event.preventDefault();
-      shortcuts.selectLibraryFiles();
-      return;
-    }
-    if (key === "Enter" && shortcuts.canAddLibrary() && !event.target.closest("button")) {
-      event.preventDefault();
-      shortcuts.addLibrary();
     }
   }
 });

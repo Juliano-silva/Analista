@@ -169,36 +169,23 @@ def upload_library():
     return jsonify(library), 201
 
 
-@app.route("/api/libraries/<library_id>", methods=["PUT"])
+@app.route("/api/libraries/from-url", methods=["POST"])
 @login_required
-def update_library(library_id):
-    library = library_table.update_library(
-        current_user_id(), library_id, request.get_json(silent=True) or {}
-    )
+def import_library_url():
+    data = request.get_json(silent=True) or {}
+    url = str(data.get("url", "")).strip()
+    if not url:
+        return jsonify({"error": "Informe o link da imagem."}), 400
+    try:
+        library = library_table.create_from_url(current_user_id(), url)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        app.logger.error("Erro ao importar imagem: %s", error)
+        return jsonify({"error": "Não foi possível importar a imagem."}), 500
     if not library:
-        return jsonify({"error": "Biblioteca não encontrada."}), 404
-    return jsonify(library)
-
-
-@app.route("/api/libraries/<library_id>", methods=["DELETE"])
-@login_required
-def delete_library(library_id):
-    if not library_table.delete_library(current_user_id(), library_id):
-        return jsonify({"error": "Biblioteca não encontrada."}), 404
-    return jsonify({"ok": True})
-
-
-@app.route("/api/libraries/export")
-@login_required
-def export_libraries():
-    archive = library_table.export_archive(current_user_id())
-    if not archive:
-        return jsonify({"error": "Nenhuma imagem para exportar."}), 404
-    return Response(
-        archive,
-        mimetype="application/zip",
-        headers={"Content-Disposition": "attachment; filename=imagens.zip"},
-    )
+        return jsonify({"error": "Não foi possível salvar a imagem."}), 500
+    return jsonify(library), 201
 
 
 @app.route("/api/libraries/<library_id>/files/<path:file_path>")

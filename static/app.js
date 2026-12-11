@@ -11,10 +11,7 @@ const buttonZoomIn = document.getElementById("btn-zoom-in");
 const buttonZoomOut = document.getElementById("btn-zoom-out");
 const worldInspector = document.getElementById("world-inspector");
 const worldDialog = document.getElementById("world-dialog");
-const folderDialog = document.getElementById("folder-dialog");
-const libraryFileInput = document.getElementById("library-file-picker");
-const buttonAddFiles = document.getElementById("btn-upload-files");
-const buttonSelectLibraryFiles = document.getElementById("btn-select-library-files");
+const worldImagePicker = document.getElementById("world-image-picker");
 const authView = document.getElementById("auth-view");
 const authForm = document.getElementById("auth-form");
 const authStatus = document.getElementById("auth-status");
@@ -45,7 +42,6 @@ let selectedNodeId = null;
 let selectedLinkKey = null;
 let linkingFrom = null;
 let connectionMode = false;
-let linkingFile = null;
 let canvasZoom = 1;
 let canvasPanX = 0;
 let canvasPanY = 0;
@@ -352,6 +348,7 @@ function showView(view) {
   worldDetail.classList.toggle("hidden", view !== "detail");
   document.getElementById("tab-worlds").classList.toggle("active", view === "worlds");
   document.getElementById("tab-library").classList.toggle("active", view === "library");
+  if (view === "library") renderLibrary();
 }
 
 async function loadWorlds() {
@@ -362,6 +359,7 @@ async function loadWorlds() {
   }
   worlds = await response.json();
   renderWorldCards();
+  renderLibrary();
 }
 
 function renderWorldCards() {
@@ -396,10 +394,19 @@ function libraryEntries() {
   );
 }
 
+function worldsForFile(library, file) {
+  const names = [file.relative, file.name, file.path].filter(Boolean);
+  return worlds.filter((world) =>
+    (world.nodes || []).some(
+      (node) => node.type === "file" && node.libraryId === library.id && names.includes(node.name),
+    ),
+  );
+}
+
 function renderLibrary() {
   const entries = libraryEntries();
   if (!entries.length) {
-    libraryGrid.innerHTML = '<div class="inspector-empty">Envie arquivos para começar.</div>';
+    libraryGrid.innerHTML = '<div class="inspector-empty">Nenhum arquivo ainda. Cole uma imagem em um mundo para começar.</div>';
     return;
   }
 
@@ -407,6 +414,7 @@ function renderLibrary() {
     <div class="library-list">
       ${entries.map(({ library, file, index }) => {
         const relative = file.relative || file.name;
+        const linkedWorlds = worldsForFile(library, file);
         const icon = IMAGE_PATTERN.test(file.name || relative)
           ? `<img class="library-thumb" src="${escapeHtml(fileUrl(library.id, file))}" alt="${escapeHtml(relative)}" loading="lazy">`
           : `<span>${/\.pdf$/i.test(file.name || relative) ? "📕" : "📄"}</span>`;
@@ -415,8 +423,9 @@ function renderLibrary() {
           <button class="library-item" type="button" data-library-id="${escapeHtml(library.id)}" data-file-index="${index}">
             ${icon}<span>${escapeHtml(relative)}</span>
           </button>
-          <a class="btn btn-ghost btn-small" href="${escapeHtml(fileUrl(library.id, file))}" download="${escapeHtml(file.name || "arquivo")}" aria-label="Baixar ${escapeHtml(relative)}">Baixar</a>
-          <button class="btn btn-ghost btn-small" type="button" data-delete-library="${escapeHtml(library.id)}" aria-label="Excluir arquivo">✕</button>
+          <div class="library-worlds">
+            ${linkedWorlds.map((world) => `<span class="library-world-chip">${escapeHtml(world.icon || "🌍")} ${escapeHtml(world.name)}</span>`).join("") || '<span class="library-world-empty">Sem mundo vinculado</span>'}
+          </div>
         </div>`;
       }).join("")}
     </div>`;
@@ -424,68 +433,6 @@ function renderLibrary() {
   libraryGrid.querySelectorAll("[data-file-index]").forEach((button) => {
     button.addEventListener("click", () => openLibraryFile(button.dataset.libraryId, Number(button.dataset.fileIndex)));
   });
-  libraryGrid.querySelectorAll("[data-delete-library]").forEach((button) => {
-    button.addEventListener("click", () => deleteLibrary(button.dataset.deleteLibrary));
-  });
-}
-
-function connectLibraryFile(libraryId, relative) {
-  if (linkingFile && linkingFile.libraryId === libraryId && linkingFile.relative === relative) {
-    linkingFile = null;
-    setLibraryStatus("");
-    renderLibrary();
-    return;
-  }
-  if (!linkingFile || linkingFile.libraryId !== libraryId) {
-    linkingFile = { libraryId, relative };
-    setLibraryStatus(`Escolha outro arquivo para conectar a “${relative}”.`);
-    renderLibrary();
-    return;
-  }
-  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
-  if (!library) return;
-  library.links = Array.isArray(library.links) ? library.links : [];
-  const key = linkKey(linkingFile.relative, relative);
-  if (!library.links.some((link) => linkKey(link[0], link[1]) === key)) {
-    library.links.push([linkingFile.relative, relative]);
-    saveLibrary(library);
-    setLibraryStatus(`“${linkingFile.relative}” conectado a “${relative}”.`);
-  } else {
-    setLibraryStatus("Esses arquivos já estão conectados.", true);
-  }
-  linkingFile = null;
-  renderLibrary();
-}
-
-function removeLibraryLink(libraryId, index) {
-  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
-  if (!library || !Array.isArray(library.links)) return;
-  library.links.splice(index, 1);
-  saveLibrary(library);
-  renderLibrary();
-}
-
-async function saveLibrary(library) {
-  try {
-    const response = await fetch(`/api/libraries/${encodeURIComponent(library.id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ links: library.links || [] }),
-    });
-    if (!response.ok) {
-      setLibraryStatus("Não foi possível salvar as conexões.", true);
-      return;
-    }
-    Object.assign(library, await response.json());
-  } catch (error) {
-    setLibraryStatus("Não foi possível conectar ao servidor.", true);
-  }
-}
-
-function setLibraryStatus(message, isError = false) {
-  const status = document.getElementById("library-status");
-  status.textContent = message;
-  status.classList.toggle("error", isError);
 }
 
 async function loadLibraries() {
@@ -493,61 +440,144 @@ async function loadLibraries() {
   if (!response.ok) return;
   window.LIBRARIES = await response.json();
   renderLibrary();
-  populateLibraryOptions();
 }
 
-function relativePathOf(file) {
-  return file.name;
+const MIME_EXTENSIONS = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "image/svg+xml": ".svg",
+  "image/bmp": ".bmp",
+  "image/avif": ".avif",
+  "application/pdf": ".pdf",
+};
+
+function uploadFileName(file) {
+  const original = String(file.name || "");
+  const dot = original.lastIndexOf(".");
+  const extension = dot > 0 ? original.slice(dot) : (MIME_EXTENSIONS[file.type] || "");
+  const base = (dot > 0 ? original.slice(0, dot) : original) || "arquivo";
+  const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  return `${base}-${stamp}${extension}`;
 }
 
-async function addLibrary() {
-  const files = Array.from(libraryFileInput.files || []);
-  if (!files.length) {
-    setLibraryStatus("Selecione ao menos um arquivo.", true);
-    return;
-  }
+function addFileNodesToWorld(library, storedFiles, origin = null) {
+  storedFiles.forEach((stored, index) => {
+    const position = origin
+      ? { x: origin.x + index * 22, y: origin.y + index * 22 }
+      : nodePosition(currentWorld.nodes.length);
+    currentWorld.nodes.push({
+      id: crypto.randomUUID(),
+      type: "file",
+      name: stored.relative,
+      x: position.x,
+      y: position.y,
+      libraryId: library.id,
+    });
+  });
+  saveCurrentWorld();
+  renderWorldCanvas();
+  renderLibrary();
+}
 
+async function uploadFilesToWorld(files, origin = null) {
+  if (!currentWorld || !files.length) return;
   const form = new FormData();
   for (const file of files) {
-    form.append("files", file);
-    form.append("relative_paths", relativePathOf(file));
+    const name = uploadFileName(file);
+    form.append("files", file, name);
+    form.append("relative_paths", name);
   }
-
-  buttonAddFiles.disabled = true;
-  setLibraryStatus(`Enviando ${files.length} arquivo(s)...`);
   try {
     const response = await fetch("/api/libraries/upload", { method: "POST", body: form });
     const result = await response.json();
     if (!response.ok) {
-      setLibraryStatus(result.error || "Não foi possível enviar os arquivos.", true);
+      await askUser({ title: "Não foi possível salvar", message: result.error || "Tente novamente.", withInput: false, confirmText: "OK" });
       return;
     }
+    window.LIBRARIES = window.LIBRARIES || [];
     window.LIBRARIES.push(result);
-    libraryFileInput.value = "";
-    buttonAddFiles.disabled = true;
-    renderLibrary();
-    populateLibraryOptions();
-    setLibraryStatus(`${result.files.length} arquivo(s) enviado(s).`);
+    addFileNodesToWorld(result, result.files || [], origin);
   } catch (error) {
-    setLibraryStatus("Não foi possível conectar ao servidor.", true);
-  } finally {
-    buttonAddFiles.disabled = false;
+    await askUser({ title: "Não foi possível salvar", message: "Não foi possível conectar ao servidor.", withInput: false, confirmText: "OK" });
   }
 }
 
-async function deleteLibrary(id) {
-  const confirmed = await askUser({
-    title: "Excluir arquivos",
-    message: "Excluir esta biblioteca e todos os seus arquivos?",
-    withInput: false,
-    confirmText: "Excluir",
-  });
-  if (!confirmed) return;
-  const response = await fetch(`/api/libraries/${encodeURIComponent(id)}`, { method: "DELETE" });
-  if (!response.ok) return;
-  window.LIBRARIES = (window.LIBRARIES || []).filter((library) => library.id !== id);
-  renderLibrary();
-  populateLibraryOptions();
+async function importImageFromUrl(url) {
+  if (!currentWorld) return;
+  try {
+    const response = await fetch("/api/libraries/from-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      await askUser({ title: "Não foi possível importar", message: result.error || "Tente novamente.", withInput: false, confirmText: "OK" });
+      return;
+    }
+    window.LIBRARIES = window.LIBRARIES || [];
+    window.LIBRARIES.push(result);
+    addFileNodesToWorld(result, result.files || []);
+  } catch (error) {
+    await askUser({ title: "Não foi possível importar", message: "Não foi possível conectar ao servidor.", withInput: false, confirmText: "OK" });
+  }
+}
+
+function clipboardImageFiles(event) {
+  const transfer = event.clipboardData;
+  if (!transfer) return [];
+  const files = Array.from(transfer.files || []);
+  if (files.length) return files.filter((file) => file.type.startsWith("image/"));
+  return Array.from(transfer.items || [])
+    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+}
+
+function handleCanvasPaste(event) {
+  if (!currentWorld || worldDetail.classList.contains("hidden")) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+  const files = clipboardImageFiles(event);
+  if (files.length) {
+    event.preventDefault();
+    uploadFilesToWorld(files);
+    return;
+  }
+  const text = String(event.clipboardData?.getData("text/plain") || "").trim();
+  if (/^https?:\/\/\S+$/i.test(text)) {
+    event.preventDefault();
+    importImageFromUrl(text);
+  }
+}
+
+function handleCanvasDragOver(event) {
+  if (!currentWorld || worldDetail.classList.contains("hidden")) return;
+  if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  worldCanvas.classList.add("is-dragover");
+}
+
+function handleCanvasDragLeave(event) {
+  if (event.relatedTarget && worldCanvas.contains(event.relatedTarget)) return;
+  worldCanvas.classList.remove("is-dragover");
+}
+
+function handleCanvasDrop(event) {
+  if (!currentWorld || worldDetail.classList.contains("hidden")) return;
+  event.preventDefault();
+  worldCanvas.classList.remove("is-dragover");
+  const files = Array.from(event.dataTransfer?.files || []);
+  if (!files.length) return;
+  const rect = worldCanvas.getBoundingClientRect();
+  const origin = {
+    x: Math.round((event.clientX - rect.left - canvasPanX) / canvasZoom - 75),
+    y: Math.round((event.clientY - rect.top - canvasPanY) / canvasZoom - 50),
+  };
+  uploadFilesToWorld(files, origin);
 }
 
 function fileUrl(libraryId, file) {
@@ -612,21 +642,6 @@ function downloadActiveFile() {
   document.body.appendChild(link);
   link.click();
   link.remove();
-}
-
-async function exportLibrary() {
-  const hasImages = libraryEntries().some(({ file }) => IMAGE_PATTERN.test(file.name || file.relative || ""));
-  if (!hasImages) {
-    setLibraryStatus("Não há imagens para exportar.", true);
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = "/api/libraries/export";
-  link.download = "imagens.zip";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setLibraryStatus("Exportando as imagens em um .zip.");
 }
 
 async function createWorld(event) {
@@ -770,25 +785,27 @@ function renderWorldCanvas() {
     el.style.width = `${clampNodeWidth(node.width)}px`;
     const nodeHeight = clampNodeHeight(node.height);
     if (nodeHeight) el.style.height = `${nodeHeight}px`;
-    el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
     el.classList.toggle("selected", node.id === selectedNodeId);
     el.classList.toggle("linking", node.id === linkingFrom);
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
     const imageUrl = nodeImage(node);
     el.classList.toggle("has-image", Boolean(imageUrl));
+    if (!imageUrl) {
+      el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
+    }
     const visual = imageUrl
       ? `<img class="world-node-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(node.name)}" draggable="false">`
       : "";
-    el.innerHTML = `
-      ${visual}
-      <span class="world-node-name${node.type === "note" ? " editable" : ""}">${node.type === "note" ? renderMarkdown(node.name) : escapeHtml(node.name)}</span>
-      ${node.type === "list" ? renderListItems(node) : ""}
-      <button class="node-connect" type="button" title="Conectar (C)" aria-label="Conectar ${escapeHtml(node.name)}">${connectionMode && node.id === linkingFrom ? "Selecionado" : "Conectar"}</button>
-      <span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`;
+    el.innerHTML = imageUrl
+      ? `${visual}`
+      : `
+        <span class="world-node-name${node.type === "note" ? " editable" : ""}">${node.type === "note" ? renderMarkdown(node.name) : escapeHtml(node.name)}</span>
+        ${node.type === "list" ? renderListItems(node) : ""}
+        <span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`;
     el.addEventListener("pointerdown", startDrag);
     el.addEventListener("click", () => handleNodeClick(node.id));
     const nameEl = el.querySelector(".world-node-name");
-    if (node.type === "note") {
+    if (node.type === "note" && nameEl) {
       nameEl.addEventListener("pointerdown", (event) => {
         event.stopPropagation();
       });
@@ -824,19 +841,15 @@ function renderWorldCanvas() {
       });
     }
     const resizeHandle = el.querySelector(".node-resize");
-    resizeHandle.addEventListener("pointerdown", (event) => startNodeResize(event, node, el));
-    el.addEventListener("wheel", (event) => {
+    if (resizeHandle) {
+      resizeHandle.addEventListener("pointerdown", (event) => startNodeResize(event, node, el));
+    }
+    if (!imageUrl) el.addEventListener("wheel", (event) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
       event.stopPropagation();
       resizeNode(node, event.deltaY < 0 ? NODE_WIDTH_WHEEL_STEP : -NODE_WIDTH_WHEEL_STEP);
     }, { passive: false });
-    const connectButton = el.querySelector(".node-connect");
-    connectButton.addEventListener("pointerdown", (event) => event.stopPropagation());
-    connectButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      startConnectionAt(node.id);
-    });
     canvasContent.appendChild(el);
   }
   drawWorldWires();
@@ -980,7 +993,7 @@ function renderInspector() {
 
   const node = currentWorld.nodes.find((item) => item.id === selectedNodeId);
   if (!node) {
-    worldInspector.innerHTML = '<div class="inspector-empty">Clique em um ponto para ver seus detalhes.<br><br>Use “Conectar” no card de origem e depois no card de destino.<br><br>Clique em uma linha para trocar sua cor.</div>';
+    worldInspector.innerHTML = '<div class="inspector-empty">Clique em um ponto para ver seus detalhes.<br><br>Selecione um ponto e use “Conectar” aqui na lateral.<br><br>Clique em uma linha para trocar sua cor.</div>';
     return;
   }
   const connections = currentWorld.links
@@ -990,19 +1003,20 @@ function renderInspector() {
     .filter(Boolean);
 
   const listItems = Array.isArray(node.items) ? node.items : [];
+  const isImage = Boolean(nodeImage(node));
   worldInspector.innerHTML = `
     <h3 contenteditable="true" id="inspector-name">${escapeHtml(node.name)}</h3>
-    <label class="color-control" for="node-color">Fundo do card
+    ${isImage ? "" : `<label class="color-control" for="node-color">Fundo do card
       <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
-    </label>
+    </label>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
-    <h4>Tamanho do card</h4>
+    ${isImage ? "" : `<h4>Tamanho</h4>
     <div class="node-size-controls">
       <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
       <span id="node-size-level">${clampNodeWidth(node.width)}px</span>
       <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
-    </div>
+    </div>`}
     ${node.type === "list" ? `
       <h4>Itens da lista</h4>
       <div class="list-items">
@@ -1021,7 +1035,10 @@ function renderInspector() {
       </form>` : ""}
     <h4>Conexões (${connections.length})</h4>
     ${connections.map((item) => `<div class="inspector-row">${nodeIcon(item)} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
-    <button class="btn btn-danger" id="btn-remove-node" type="button" style="margin-top:16px">Remover ponto</button>`;
+    <div class="inspector-actions">
+      <button class="btn" id="btn-connect-node" type="button">Conectar a outro ponto</button>
+      <button class="btn btn-danger" id="btn-remove-node" type="button">Remover ponto</button>
+    </div>`;
 
   const inspectorName = document.getElementById("inspector-name");
   if (inspectorName) {
@@ -1031,12 +1048,15 @@ function renderInspector() {
       renderWorldCanvas();
     });
   }
-  document.getElementById("node-color").addEventListener("input", (event) => {
-    node.color = event.target.value;
-    const card = worldCanvas.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
-    if (card) card.style.backgroundColor = node.color;
-  });
-  document.getElementById("node-color").addEventListener("change", saveCurrentWorld);
+  const nodeColorInput = document.getElementById("node-color");
+  if (nodeColorInput) {
+    nodeColorInput.addEventListener("input", (event) => {
+      node.color = event.target.value;
+      const card = worldCanvas.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+      if (card) card.style.backgroundColor = node.color;
+    });
+    nodeColorInput.addEventListener("change", saveCurrentWorld);
+  }
   if (node.type === "list") {
     node.items = listItems;
     worldInspector.querySelectorAll("[data-list-toggle]").forEach((checkbox) => {
@@ -1067,8 +1087,11 @@ function renderInspector() {
   if (openNodeFileButton) {
     openNodeFileButton.addEventListener("click", () => openNodeFile(node));
   }
-  document.getElementById("btn-node-smaller").addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
-  document.getElementById("btn-node-bigger").addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
+  document.getElementById("btn-connect-node").addEventListener("click", () => startConnectionAt(node.id));
+  const smallerButton = document.getElementById("btn-node-smaller");
+  if (smallerButton) smallerButton.addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
+  const biggerButton = document.getElementById("btn-node-bigger");
+  if (biggerButton) biggerButton.addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
   document.getElementById("btn-remove-node").addEventListener("click", removeSelected);
 }
 
@@ -1213,40 +1236,6 @@ async function deleteCurrentWorld() {
   showView("worlds");
 }
 
-function populateFolderOptions(libraryId) {
-  const select = document.getElementById("folder-name");
-  const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
-  const items = (library?.files || []).map((item) => item.relative || item.name).filter(Boolean);
-  select.replaceChildren();
-  for (const item of items) {
-    const option = document.createElement("option");
-    option.value = item;
-    option.textContent = item;
-    select.appendChild(option);
-  }
-  select.disabled = items.length === 0;
-}
-
-function populateLibraryOptions() {
-  const select = document.getElementById("folder-library");
-  const libraries = window.LIBRARIES || [];
-  select.replaceChildren();
-  libraries.forEach((library, index) => {
-    const option = document.createElement("option");
-    option.value = library.id;
-    const first = library.files?.[0]?.relative || library.files?.[0]?.name;
-    option.textContent = first ? `Envio ${index + 1} — ${first}` : `Envio ${index + 1}`;
-    select.appendChild(option);
-  });
-  select.disabled = libraries.length === 0;
-  if (libraries.length) {
-    populateFolderOptions(libraries[0].id);
-  } else {
-    document.getElementById("folder-name").innerHTML = "";
-    document.getElementById("folder-name").disabled = true;
-  }
-}
-
 document.getElementById("tab-login").addEventListener("click", () => setAuthMode("login"));
 document.getElementById("tab-signup").addEventListener("click", () => setAuthMode("signup"));
 authForm.addEventListener("submit", submitAuth);
@@ -1263,40 +1252,16 @@ document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
 buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
-buttonAddFiles.addEventListener("click", addLibrary);
-document.getElementById("btn-export-library").addEventListener("click", exportLibrary);
-buttonSelectLibraryFiles.addEventListener("click", () => libraryFileInput.click());
-libraryFileInput.addEventListener("change", () => {
-  const files = Array.from(libraryFileInput.files || []);
-  buttonAddFiles.disabled = files.length === 0;
-  if (files.length) {
-    setLibraryStatus(`${files.length} arquivo(s) selecionado(s). Clique em “Enviar arquivos”.`);
-  } else {
-    setLibraryStatus("Selecione ao menos um arquivo.", true);
-  }
-});
 document.getElementById("btn-add-note").addEventListener("click", addNoteFromPrompt);
 document.getElementById("btn-add-list").addEventListener("click", addListFromPrompt);
 document.getElementById("btn-shortcuts").addEventListener("click", () => document.getElementById("shortcuts-dialog").showModal());
-document.getElementById("btn-add-folder").addEventListener("click", () => {
-  const librarySelect = document.getElementById("folder-library");
-  populateFolderOptions(librarySelect.value);
-  folderDialog.showModal();
+document.getElementById("btn-add-image").addEventListener("click", () => worldImagePicker.click());
+worldImagePicker.addEventListener("change", () => {
+  const files = Array.from(worldImagePicker.files || []);
+  worldImagePicker.value = "";
+  if (files.length) uploadFilesToWorld(files);
 });
-document.getElementById("folder-library").addEventListener("change", (event) => populateFolderOptions(event.target.value));
-document.getElementById("btn-cancel-folder").addEventListener("click", () => folderDialog.close());
-document.getElementById("folder-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const librarySelect = document.getElementById("folder-library");
-  const folderSelect = document.getElementById("folder-name");
-  if (folderSelect.value) {
-    addNode("file", folderSelect.value, {
-      library: librarySelect.options[librarySelect.selectedIndex].text,
-      libraryId: librarySelect.value,
-    });
-  }
-  folderDialog.close();
-});
+document.addEventListener("paste", handleCanvasPaste);
 window.addEventListener("resize", () => currentWorld && drawWorldWires());
 worldCanvas.addEventListener("pointerdown", startCanvasPan);
 worldCanvas.addEventListener("pointermove", moveCanvasPan);
@@ -1308,10 +1273,12 @@ worldCanvas.addEventListener("auxclick", (event) => {
   if (event.button === 1) event.preventDefault();
 });
 worldCanvas.addEventListener("wheel", handleCanvasWheel, { passive: false });
+worldCanvas.addEventListener("dragover", handleCanvasDragOver);
+worldCanvas.addEventListener("dragleave", handleCanvasDragLeave);
+worldCanvas.addEventListener("drop", handleCanvasDrop);
 
 window.AppShortcuts = {
   isDetailVisible: () => !worldDetail.classList.contains("hidden"),
-  isLibraryVisible: () => !libraryView.classList.contains("hidden"),
   isWorldsVisible: () => !worldsView.classList.contains("hidden"),
   saveCurrentWorld: () => currentWorld && saveCurrentWorld(),
   hasSelectionState: () => Boolean(connectionMode || linkingFrom || selectedNodeId || selectedLinkKey),
@@ -1326,7 +1293,7 @@ window.AppShortcuts = {
   showView: (view) => showView(view),
   addNoteFromPrompt: () => addNoteFromPrompt(),
   addListFromPrompt: () => addListFromPrompt(),
-  clickAddFolder: () => document.getElementById("btn-add-folder").click(),
+  openImagePicker: () => worldImagePicker.click(),
   selectedNodeId: () => selectedNodeId,
   selectedNode: () => currentWorld?.nodes.find((item) => item.id === selectedNodeId) || null,
   startConnectionAt: (id) => startConnectionAt(id),
@@ -1336,9 +1303,6 @@ window.AppShortcuts = {
   resetZoom: () => setCanvasZoom(1),
   nudgeSelectedNode: (dx, dy) => nudgeSelectedNode(dx, dy),
   openWorldDialog: () => worldDialog.showModal(),
-  selectLibraryFiles: () => libraryFileInput.click(),
-  canAddLibrary: () => !buttonAddFiles.disabled,
-  addLibrary: () => addLibrary(),
 };
 
 setCanvasZoom(canvasZoom);

@@ -65,13 +65,7 @@
             <h2>Biblioteca</h2>
           </div>
         </div>
-        <div class="library-toolbar">
-          <input type="file" id="library-file-picker" multiple hidden accept=".pdf,.txt,.md,.csv,.json,.xml,.html,.css,.js,.py,.doc,.docx,image/*" aria-label="Selecionar arquivos do computador" />
-          <button class="btn" id="btn-select-library-files" type="button">Selecionar arquivos</button>
-          <button class="btn" id="btn-upload-files" type="button" disabled>Enviar arquivos</button>
-          <button class="btn" id="btn-export-library" type="button">Exportar imagens</button>
-        </div>
-        <p class="library-status" id="library-status" role="status" aria-live="polite"></p>
+        <p class="library-hint">Arquivos enviados aos mundos e onde cada um está vinculado.</p>
         <div class="library-grid" id="library-grid"></div>
       </section>
 
@@ -96,8 +90,9 @@
               <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
             </div>
             <footer class="canvas-footer" role="toolbar" aria-label="Criar no mapa">
-              <button class="canvas-footer-btn" id="btn-add-folder" type="button" title="Adicionar arquivo" aria-label="Adicionar arquivo">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+              <input type="file" id="world-image-picker" accept="image/*" multiple hidden>
+              <button class="canvas-footer-btn" id="btn-add-image" type="button" title="Adicionar imagem (F)" aria-label="Adicionar imagem">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
               </button>
               <button class="canvas-footer-btn" id="btn-add-note" type="button" title="Nova nota" aria-label="Nova nota">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
@@ -123,22 +118,6 @@
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-cancel-world" type="button">Cancelar</button>
           <button class="btn btn-primary" type="submit">Criar mundo</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog id="folder-dialog">
-      <form id="folder-form" method="dialog">
-        <h2>Adicionar arquivo</h2>
-        <label>Biblioteca
-          <select id="folder-library" disabled></select>
-        </label>
-        <label>Arquivo
-          <select id="folder-name" required disabled></select>
-        </label>
-        <div class="dialog-actions">
-          <button class="btn btn-ghost" id="btn-cancel-folder" type="button">Cancelar</button>
-          <button class="btn btn-primary" type="submit">Adicionar arquivo</button>
         </div>
       </form>
     </dialog>
@@ -183,6 +162,7 @@
           <p><span>Mover o mapa</span><span><kbd>Arrastar o fundo</kbd></span></p>
           <p><span>Zoom no mapa</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
           <p><span>Zoom + / − / 100%</span><span><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></span></p>
+          <p><span>Colar imagem ou link no mapa</span><span><kbd>Ctrl</kbd> + <kbd>V</kbd></span></p>
           <h3>Cards</h3>
           <p><span>Redimensionar card</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
           <p><span>Mover card selecionado</span><span><kbd>Setas</kbd> (Shift acelera)</span></p>
@@ -193,9 +173,8 @@
           <h3>Criar</h3>
           <p><span>Nova nota</span><span><kbd>N</kbd></span></p>
           <p><span>Nova lista</span><span><kbd>L</kbd></span></p>
-          <p><span>Adicionar arquivo</span><span><kbd>F</kbd></span></p>
+          <p><span>Adicionar imagem</span><span><kbd>F</kbd></span></p>
           <p><span>Novo mundo (tela de mundos)</span><span><kbd>N</kbd></span></p>
-          <p><span>Selecionar arquivos (biblioteca)</span><span><kbd>U</kbd></span></p>
           <h3>Navegação</h3>
           <p><span>Mundos / Biblioteca</span><span><kbd>1</kbd> <kbd>2</kbd></span></p>
           <p><span>Mostrar atalhos</span><span><kbd>?</kbd></span></p>

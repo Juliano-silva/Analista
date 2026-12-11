@@ -601,6 +601,50 @@ button {
   font-size: 12px;
 }
 
+.canvas-footer {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(11, 13, 18, .88);
+  backdrop-filter: blur(6px);
+}
+
+.canvas-footer-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.canvas-footer-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.canvas-footer-btn:hover {
+  color: var(--text);
+  border-color: var(--line);
+  background: var(--panel-2);
+}
+
 .world-wires {
   position: absolute;
   inset: 0;
@@ -642,6 +686,7 @@ button {
   box-shadow: 0 10px 24px rgba(0, 0, 0, .25);
   cursor: grab;
   user-select: none;
+  overflow: hidden;
 }
 
 .world-node:active {
@@ -651,6 +696,26 @@ button {
 .world-node.selected {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(110, 168, 254, .25);
+}
+
+.node-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity .12s ease;
+  background:
+    linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 58%, transparent 58%,
+      transparent 70%, var(--muted) 70%, var(--muted) 78%, transparent 78%);
+  border-bottom-right-radius: 12px;
+}
+
+.world-node:hover .node-resize,
+.world-node.selected .node-resize {
+  opacity: .9;
 }
 
 .world-node.linking {
@@ -664,7 +729,7 @@ button {
 
 .node-connect {
   position: absolute;
-  right: 8px;
+  left: 8px;
   bottom: 6px;
   border: 1px solid #46536b;
   border-radius: 6px;
@@ -731,6 +796,66 @@ button {
   overflow-wrap: anywhere;
 }
 
+.world-node-name p,
+.world-node-name ul,
+.world-node-name h3,
+.world-node-name h4,
+.world-node-name h5 {
+  margin: 0 0 4px;
+}
+
+.world-node-name p:last-child,
+.world-node-name ul:last-child,
+.world-node-name h3:last-child,
+.world-node-name h4:last-child,
+.world-node-name h5:last-child {
+  margin-bottom: 0;
+}
+
+.world-node-name ul {
+  padding-left: 16px;
+}
+
+.world-node-name code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .08);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+}
+
+.world-node-name a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.world-node-name h3 {
+  font-size: 14px;
+}
+
+.world-node-name h4 {
+  font-size: 13px;
+}
+
+.world-node-name h5 {
+  font-size: 12px;
+}
+
+.world-node-name.editable {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  cursor: text;
+  outline: none;
+  white-space: pre-wrap;
+  user-select: text;
+  overflow: auto;
+}
+
+.world-node-name.editable[contenteditable="true"] {
+  cursor: text;
+}
+
 .world-node-type {
   display: block;
   margin-bottom: 3px;
@@ -745,6 +870,41 @@ button {
   margin-top: 4px;
   color: var(--muted);
   font-size: 10px;
+}
+
+.node-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.node-list-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.node-list-item input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.node-list-item.is-done span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.node-list-empty {
+  color: var(--muted);
+  font-size: 10px;
+  font-style: italic;
 }
 
 .list-items {

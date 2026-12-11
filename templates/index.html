@@ -113,7 +113,14 @@
       <form id="world-form" method="dialog">
         <h2>Criar novo mundo</h2>
         <label>Nome<input type="text" id="world-name" required maxlength="60" placeholder="Ex.: Projeto Aurora"></label>
-        <label>Ícone<input type="text" id="world-icon" maxlength="3" value="🌍"></label>
+        <label>Ícone
+          <span class="icon-field">
+            <span class="icon-preview" id="world-icon-preview">🌍</span>
+            <input type="text" id="world-icon" maxlength="3" value="🌍" aria-label="Ícone em emoji">
+            <input type="file" id="world-icon-file" accept="image/*" hidden>
+            <button class="btn btn-small" id="btn-world-icon-image" type="button">Usar imagem</button>
+          </span>
+        </label>
         <label>Descrição<textarea id="world-description" rows="3" placeholder="Sobre o que é este mundo?"></textarea></label>
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-cancel-world" type="button">Cancelar</button>
@@ -167,7 +174,7 @@
           <p><span>Redimensionar card</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
           <p><span>Mover card selecionado</span><span><kbd>Setas</kbd> (Shift acelera)</span></p>
           <p><span>Conectar card selecionado</span><span><kbd>C</kbd></span></p>
-          <p><span>Abrir arquivo do card</span><span><kbd>Enter</kbd></span></p>
+          <p><span>Abrir arquivo do card</span><span><kbd>Duplo clique</kbd> / <kbd>Enter</kbd></span></p>
           <p><span>Remover card/conexão</span><span><kbd>Del</kbd></span></p>
           <p><span>Cancelar/deselecionar</span><span><kbd>Esc</kbd></span></p>
           <h3>Criar</h3>

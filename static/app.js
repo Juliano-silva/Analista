@@ -35,6 +35,7 @@ let imageZoom = 1;
 
 let authMode = "login";
 let activeFile = null;
+let worldIconImage = null;
 
 let worlds = [];
 let currentWorld = null;
@@ -168,6 +169,39 @@ const HTML_TOKEN_PATTERN = /(<\/?[a-z][^>]*>)/gi;
 
 function escapeAttribute(value) {
   return escapeHtml(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function isImageIcon(value) {
+  return /^data:image\//i.test(value || "");
+}
+
+function worldIconInline(icon) {
+  if (isImageIcon(icon)) return `<img class="inline-icon" src="${escapeAttribute(icon)}" alt="">`;
+  return escapeHtml(icon || "🌍");
+}
+
+function iconFromImageFile(file, size = 128) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d");
+      const scale = Math.max(size / image.width, size / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("imagem inválida"));
+    };
+    image.src = url;
+  });
 }
 
 function sanitizeHtmlTag(match) {
@@ -376,7 +410,7 @@ function renderWorldCards() {
     const links = Array.isArray(world.links) ? world.links.length : 0;
     return `
       <button class="world-card" type="button" data-world-id="${escapeHtml(world.id)}">
-        <span class="world-icon">${escapeHtml(world.icon || "🌍")}</span>
+        <span class="world-icon">${isImageIcon(world.icon) ? `<img src="${escapeAttribute(world.icon)}" alt="">` : escapeHtml(world.icon || "🌍")}</span>
         <h3>${escapeHtml(world.name)}</h3>
         <p>${escapeHtml(world.description || "Sem descrição")}</p>
         <footer><span>${nodes} pontos</span><span>${links} conexões</span></footer>
@@ -424,7 +458,7 @@ function renderLibrary() {
             ${icon}<span>${escapeHtml(relative)}</span>
           </button>
           <div class="library-worlds">
-            ${linkedWorlds.map((world) => `<span class="library-world-chip">${escapeHtml(world.icon || "🌍")} ${escapeHtml(world.name)}</span>`).join("") || '<span class="library-world-empty">Sem mundo vinculado</span>'}
+            ${linkedWorlds.map((world) => `<span class="library-world-chip">${worldIconInline(world.icon)} ${escapeHtml(world.name)}</span>`).join("") || '<span class="library-world-empty">Sem mundo vinculado</span>'}
           </div>
         </div>`;
       }).join("")}
@@ -600,6 +634,7 @@ async function openLibraryFile(libraryId, index) {
     image.src = url;
     image.alt = file.name;
     image.className = "file-image-preview";
+    image.addEventListener("load", () => setImageZoom(imageZoom));
     body.appendChild(image);
     zoomControls.classList.remove("hidden");
     setImageZoom(1);
@@ -630,7 +665,9 @@ async function openLibraryFile(libraryId, index) {
 function setImageZoom(value) {
   imageZoom = Math.min(3, Math.max(0.25, Math.round(value * 100) / 100));
   const image = document.querySelector(".file-image-preview");
-  if (image) image.style.zoom = imageZoom;
+  if (image?.naturalWidth) {
+    image.style.width = `${Math.round(image.naturalWidth * imageZoom)}px`;
+  }
   document.getElementById("image-zoom-level").textContent = `${Math.round(imageZoom * 100)}%`;
 }
 
@@ -644,6 +681,21 @@ function downloadActiveFile() {
   link.remove();
 }
 
+function updateWorldIconPreview() {
+  const preview = document.getElementById("world-icon-preview");
+  const value = worldIconImage || document.getElementById("world-icon").value.trim() || "🌍";
+  preview.innerHTML = isImageIcon(value)
+    ? `<img src="${escapeAttribute(value)}" alt="">`
+    : escapeHtml(value);
+}
+
+function resetWorldIcon() {
+  worldIconImage = null;
+  document.getElementById("world-icon").value = "🌍";
+  document.getElementById("world-icon-file").value = "";
+  updateWorldIconPreview();
+}
+
 async function createWorld(event) {
   event.preventDefault();
   const name = document.getElementById("world-name").value.trim();
@@ -653,7 +705,7 @@ async function createWorld(event) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       name,
-      icon: document.getElementById("world-icon").value.trim() || "🌍",
+      icon: worldIconImage || document.getElementById("world-icon").value.trim() || "🌍",
       description: document.getElementById("world-description").value.trim(),
       nodes: [],
       links: [],
@@ -667,6 +719,7 @@ async function createWorld(event) {
   renderWorldCards();
   worldDialog.close();
   document.getElementById("world-form").reset();
+  resetWorldIcon();
   openWorld(world.id);
 }
 
@@ -1246,8 +1299,31 @@ document.getElementById("btn-image-zoom-out").addEventListener("click", () => se
 document.getElementById("btn-image-zoom-in").addEventListener("click", () => setImageZoom(imageZoom + 0.25));
 document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
 document.getElementById("tab-library").addEventListener("click", () => showView("library"));
-document.getElementById("btn-new-world").addEventListener("click", () => worldDialog.showModal());
-document.getElementById("btn-cancel-world").addEventListener("click", () => worldDialog.close());
+document.getElementById("btn-new-world").addEventListener("click", () => {
+  resetWorldIcon();
+  worldDialog.showModal();
+});
+document.getElementById("btn-world-icon-image").addEventListener("click", () => document.getElementById("world-icon-file").click());
+document.getElementById("world-icon-file").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    worldIconImage = await iconFromImageFile(file);
+    updateWorldIconPreview();
+  } catch (error) {
+    worldIconImage = null;
+    updateWorldIconPreview();
+  }
+});
+document.getElementById("world-icon").addEventListener("input", () => {
+  worldIconImage = null;
+  updateWorldIconPreview();
+});
+document.getElementById("btn-cancel-world").addEventListener("click", () => {
+  worldDialog.close();
+  resetWorldIcon();
+});
 document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
@@ -1269,6 +1345,12 @@ worldCanvas.addEventListener("pointerup", endCanvasPan);
 worldCanvas.addEventListener("pointercancel", endCanvasPan);
 worldCanvas.addEventListener("lostpointercapture", endCanvasPan);
 worldCanvas.addEventListener("click", handleCanvasClick);
+canvasContent.addEventListener("dblclick", (event) => {
+  const nodeEl = event.target.closest(".world-node");
+  if (!nodeEl || !currentWorld) return;
+  const node = currentWorld.nodes.find((item) => item.id === nodeEl.dataset.id);
+  if (node?.type === "file") openNodeFile(node);
+});
 worldCanvas.addEventListener("auxclick", (event) => {
   if (event.button === 1) event.preventDefault();
 });

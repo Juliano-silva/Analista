@@ -501,6 +501,7 @@ function addFileNodesToWorld(library, storedFiles, origin = null) {
     const position = origin
       ? { x: origin.x + index * 22, y: origin.y + index * 22 }
       : nodePosition(currentWorld.nodes.length);
+    const isImage = IMAGE_PATTERN.test(stored.relative || stored.name || "");
     currentWorld.nodes.push({
       id: crypto.randomUUID(),
       type: "file",
@@ -508,6 +509,7 @@ function addFileNodesToWorld(library, storedFiles, origin = null) {
       x: position.x,
       y: position.y,
       libraryId: library.id,
+      ...(isImage ? { width: 320 } : {}),
     });
   });
   saveCurrentWorld();
@@ -822,6 +824,14 @@ function nodeImage(node) {
   return file ? fileUrl(library.id, file) : null;
 }
 
+function defaultNodeWidth(node) {
+  return nodeImage(node) ? 320 : 150;
+}
+
+function nodeWidth(node) {
+  return clampNodeWidth(node.width || defaultNodeWidth(node));
+}
+
 function renderWorldCanvas() {
   currentWorld.nodes = Array.isArray(currentWorld.nodes) ? currentWorld.nodes : [];
   currentWorld.links = Array.isArray(currentWorld.links) ? currentWorld.links : [];
@@ -835,13 +845,13 @@ function renderWorldCanvas() {
     el.dataset.id = node.id;
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
-    el.style.width = `${clampNodeWidth(node.width)}px`;
+    const imageUrl = nodeImage(node);
+    el.style.width = `${nodeWidth(node)}px`;
     const nodeHeight = clampNodeHeight(node.height);
     if (nodeHeight) el.style.height = `${nodeHeight}px`;
     el.classList.toggle("selected", node.id === selectedNodeId);
     el.classList.toggle("linking", node.id === linkingFrom);
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
-    const imageUrl = nodeImage(node);
     el.classList.toggle("has-image", Boolean(imageUrl));
     if (!imageUrl) {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
@@ -850,11 +860,14 @@ function renderWorldCanvas() {
       ? `<img class="world-node-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(node.name)}" draggable="false">`
       : "";
     el.innerHTML = imageUrl
-      ? `${visual}`
+      ? `${visual}<span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`
       : `
         <span class="world-node-name${node.type === "note" ? " editable" : ""}">${node.type === "note" ? renderMarkdown(node.name) : escapeHtml(node.name)}</span>
         ${node.type === "list" ? renderListItems(node) : ""}
         <span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`;
+    if (imageUrl && nodeHeight) {
+      el.querySelector(".world-node-image").style.height = "100%";
+    }
     el.addEventListener("pointerdown", startDrag);
     el.addEventListener("click", () => handleNodeClick(node.id));
     const nameEl = el.querySelector(".world-node-name");
@@ -897,7 +910,7 @@ function renderWorldCanvas() {
     if (resizeHandle) {
       resizeHandle.addEventListener("pointerdown", (event) => startNodeResize(event, node, el));
     }
-    if (!imageUrl) el.addEventListener("wheel", (event) => {
+    el.addEventListener("wheel", (event) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1064,12 +1077,12 @@ function renderInspector() {
     </label>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
-    ${isImage ? "" : `<h4>Tamanho</h4>
+    <h4>Tamanho</h4>
     <div class="node-size-controls">
       <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
-      <span id="node-size-level">${clampNodeWidth(node.width)}px</span>
+      <span id="node-size-level">${nodeWidth(node)}px</span>
       <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
-    </div>`}
+    </div>
     ${node.type === "list" ? `
       <h4>Itens da lista</h4>
       <div class="list-items">
@@ -1183,7 +1196,7 @@ function startNodeResize(event, node, el) {
   event.stopPropagation();
   const startX = event.clientX;
   const startY = event.clientY;
-  const startWidth = clampNodeWidth(node.width);
+  const startWidth = nodeWidth(node);
   const startHeight = clampNodeHeight(node.height) || el.offsetHeight;
   el.setPointerCapture(event.pointerId);
   const move = (moveEvent) => {
@@ -1191,6 +1204,8 @@ function startNodeResize(event, node, el) {
     node.height = clampNodeHeight(startHeight + (moveEvent.clientY - startY) / canvasZoom);
     el.style.width = `${node.width}px`;
     el.style.height = `${node.height}px`;
+    const image = el.querySelector(".world-node-image");
+    if (image) image.style.height = "100%";
     drawWorldWires();
   };
   const up = () => {
@@ -1203,7 +1218,7 @@ function startNodeResize(event, node, el) {
 }
 
 function resizeNode(node, delta) {
-  node.width = clampNodeWidth((Number(node.width) || 150) + delta);
+  node.width = clampNodeWidth((Number(node.width) || defaultNodeWidth(node)) + delta);
   const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
   if (card) card.style.width = `${node.width}px`;
   const level = document.getElementById("node-size-level");

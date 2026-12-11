@@ -768,8 +768,9 @@ button {
 }
 
 .world-node-image {
+  display: block;
   width: 100%;
-  max-height: 260px;
+  height: auto;
   object-fit: contain;
   border-radius: 8px;
   background: transparent;

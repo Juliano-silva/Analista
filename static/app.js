@@ -10,6 +10,8 @@ const canvasZoomLevel = document.getElementById("canvas-zoom-level");
 const buttonZoomIn = document.getElementById("btn-zoom-in");
 const buttonZoomOut = document.getElementById("btn-zoom-out");
 const worldInspector = document.getElementById("world-inspector");
+const detailLayout = document.querySelector(".detail-layout");
+const inspectorResizer = document.getElementById("inspector-resizer");
 const worldDialog = document.getElementById("world-dialog");
 const worldImagePicker = document.getElementById("world-image-picker");
 const authView = document.getElementById("auth-view");
@@ -57,6 +59,10 @@ const DEFAULT_NODE_COLOR = "#171d2a";
 const MIN_CANVAS_ZOOM = 0.5;
 const MAX_CANVAS_ZOOM = 2;
 const CANVAS_ZOOM_STEP = 0.1;
+const DEFAULT_INSPECTOR_WIDTH = 280;
+const MIN_INSPECTOR_WIDTH = 220;
+const MAX_INSPECTOR_WIDTH = 720;
+const INSPECTOR_WIDTH_STORAGE = "mundinhos.inspectorWidth";
 
 function linkKey(aId, bId) {
   return [aId, bId].sort().join("|");
@@ -738,6 +744,7 @@ function openWorld(id) {
   connectionMode = false;
   document.getElementById("detail-title").textContent = currentWorld.name;
   showView("detail");
+  restoreInspectorWidth();
   renderWorldCanvas();
 }
 
@@ -859,6 +866,7 @@ function renderWorldCanvas() {
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
     el.classList.toggle("is-connecting", connectionMode);
     el.classList.toggle("has-image", Boolean(imageUrl));
+    el.classList.toggle("is-list", node.type === "list");
     if (!imageUrl) {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
     }
@@ -1363,6 +1371,57 @@ async function deleteCurrentWorld() {
   showView("worlds");
 }
 
+function clampInspectorWidth(width) {
+  const available = detailLayout.clientWidth;
+  const max = available
+    ? Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, available * 0.6))
+    : MAX_INSPECTOR_WIDTH;
+  return Math.round(Math.min(max, Math.max(MIN_INSPECTOR_WIDTH, width)));
+}
+
+function setInspectorWidth(width, persist = true) {
+  const clamped = clampInspectorWidth(width);
+  detailLayout.style.setProperty("--inspector-width", `${clamped}px`);
+  if (persist) localStorage.setItem(INSPECTOR_WIDTH_STORAGE, String(clamped));
+  return clamped;
+}
+
+function restoreInspectorWidth() {
+  const saved = Number(localStorage.getItem(INSPECTOR_WIDTH_STORAGE));
+  if (saved) setInspectorWidth(saved, false);
+}
+
+function startInspectorResize(event) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const startX = event.clientX;
+  const startWidth = worldInspector.getBoundingClientRect().width;
+  inspectorResizer.setPointerCapture(event.pointerId);
+  inspectorResizer.classList.add("is-active");
+  document.body.classList.add("is-resizing-inspector");
+  const move = (moveEvent) => {
+    setInspectorWidth(startWidth - (moveEvent.clientX - startX), false);
+    if (currentWorld) drawWorldWires();
+  };
+  const up = () => {
+    inspectorResizer.removeEventListener("pointermove", move);
+    inspectorResizer.removeEventListener("pointerup", up);
+    inspectorResizer.removeEventListener("pointercancel", up);
+    inspectorResizer.classList.remove("is-active");
+    document.body.classList.remove("is-resizing-inspector");
+    setInspectorWidth(worldInspector.getBoundingClientRect().width);
+  };
+  inspectorResizer.addEventListener("pointermove", move);
+  inspectorResizer.addEventListener("pointerup", up);
+  inspectorResizer.addEventListener("pointercancel", up);
+}
+
+inspectorResizer.addEventListener("pointerdown", startInspectorResize);
+inspectorResizer.addEventListener("dblclick", () => {
+  setInspectorWidth(DEFAULT_INSPECTOR_WIDTH);
+  if (currentWorld) drawWorldWires();
+});
+
 document.getElementById("tab-login").addEventListener("click", () => setAuthMode("login"));
 document.getElementById("tab-signup").addEventListener("click", () => setAuthMode("signup"));
 authForm.addEventListener("submit", submitAuth);
@@ -1477,6 +1536,7 @@ window.AppShortcuts = {
 };
 
 setCanvasZoom(canvasZoom);
+restoreInspectorWidth();
 if (window.AUTHENTICATED) {
   renderLibrary();
   loadWorlds();

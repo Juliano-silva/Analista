@@ -546,7 +546,31 @@ button {
 .detail-layout {
   height: calc(100% - 78px);
   display: grid;
-  grid-template-columns: 1fr 280px;
+  grid-template-columns: 1fr var(--inspector-width, 280px);
+  position: relative;
+}
+
+.inspector-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--inspector-width, 280px) - 3px);
+  width: 6px;
+  z-index: 4;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+}
+
+.inspector-resizer:hover,
+.inspector-resizer.is-active {
+  background: var(--primary);
+  opacity: .55;
+}
+
+body.is-resizing-inspector {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .canvas {
@@ -698,6 +722,18 @@ button {
 
 .world-node:active {
   cursor: grabbing;
+}
+
+.world-node.is-list {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  text-align: left;
+}
+
+.world-node.is-list .node-list {
+  width: 100%;
 }
 
 .world-node.selected {
@@ -1138,6 +1174,10 @@ dialog select:focus {
   }
 
   .world-inspector {
+    display: none;
+  }
+
+  .inspector-resizer {
     display: none;
   }
 

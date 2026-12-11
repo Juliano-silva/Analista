@@ -683,8 +683,10 @@ button {
   min-height: 100px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  padding: 12px 12px 36px;
+  padding: 12px;
+  text-align: center;
   border: 1px solid #3b465e;
   border-radius: 12px;
   background: #171d2a;
@@ -730,6 +732,16 @@ button {
 .world-node.connection-target {
   border-style: dashed;
   border-color: #e6ba55;
+}
+
+.world-node.is-connecting {
+  cursor: pointer;
+}
+
+.world-node.is-connecting .world-node-name,
+.world-node.is-connecting .node-list input,
+.world-node.is-connecting .node-resize {
+  pointer-events: none;
 }
 
 .world-node-icon {
@@ -843,18 +855,17 @@ button {
 }
 
 .world-node-name.editable {
-  flex: 1;
   min-width: 0;
-  align-self: stretch;
   cursor: text;
   outline: none;
   white-space: pre-wrap;
-  user-select: text;
+  user-select: none;
   overflow: auto;
 }
 
 .world-node-name.editable[contenteditable="true"] {
   cursor: text;
+  user-select: text;
 }
 
 .world-node-type {

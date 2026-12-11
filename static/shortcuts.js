@@ -21,6 +21,12 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
+  if ((event.ctrlKey || event.metaKey) && lower === "a" && detailVisible) {
+    event.preventDefault();
+    shortcuts.selectAllNodes();
+    return;
+  }
+
   if (key === "Escape") {
     if (detailVisible && shortcuts.hasSelectionState()) {
       event.preventDefault();

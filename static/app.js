@@ -40,6 +40,8 @@ let worldIconImage = null;
 let worlds = [];
 let currentWorld = null;
 let selectedNodeId = null;
+let selectedNodeIds = new Set();
+let nodeDragMoved = false;
 let selectedLinkKey = null;
 let linkingFrom = null;
 let connectionMode = false;
@@ -147,12 +149,13 @@ function handleCanvasClick(event) {
     return;
   }
   if (event.target.closest(".world-node, .world-wires path, .canvas-zoom-controls, .canvas-footer")) return;
-  if (!selectedNodeId && !selectedLinkKey && !connectionMode && !linkingFrom) return;
+  if (!selectedNodeId && !selectedNodeIds.size && !selectedLinkKey && !connectionMode && !linkingFrom) return;
   selectedNodeId = null;
+  selectedNodeIds = new Set();
   selectedLinkKey = null;
   linkingFrom = null;
   connectionMode = false;
-  renderWorldCanvas();
+  updateSelectionUI();
 }
 
 function escapeHtml(value) {
@@ -729,6 +732,7 @@ function openWorld(id) {
   currentWorld = worlds.find((world) => world.id === id);
   if (!currentWorld) return;
   selectedNodeId = null;
+  selectedNodeIds = new Set();
   selectedLinkKey = null;
   linkingFrom = null;
   connectionMode = false;
@@ -758,8 +762,9 @@ function beginEditNodeName(node, element) {
       return;
     }
     node.name = text;
+    element.innerHTML = renderMarkdown(node.name);
     saveCurrentWorld();
-    renderWorldCanvas();
+    drawWorldWires();
   };
   element.addEventListener("blur", finish, { once: true });
   element.addEventListener("keydown", (event) => {
@@ -849,9 +854,10 @@ function renderWorldCanvas() {
     el.style.width = `${nodeWidth(node)}px`;
     const nodeHeight = clampNodeHeight(node.height);
     if (nodeHeight) el.style.height = `${nodeHeight}px`;
-    el.classList.toggle("selected", node.id === selectedNodeId);
+    el.classList.toggle("selected", selectedNodeIds.has(node.id));
     el.classList.toggle("linking", node.id === linkingFrom);
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
+    el.classList.toggle("is-connecting", connectionMode);
     el.classList.toggle("has-image", Boolean(imageUrl));
     if (!imageUrl) {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
@@ -869,15 +875,11 @@ function renderWorldCanvas() {
       el.querySelector(".world-node-image").style.height = "100%";
     }
     el.addEventListener("pointerdown", startDrag);
-    el.addEventListener("click", () => handleNodeClick(node.id));
+    el.addEventListener("click", (event) => handleNodeClick(node.id, event));
     const nameEl = el.querySelector(".world-node-name");
     if (node.type === "note" && nameEl) {
       nameEl.addEventListener("pointerdown", (event) => {
-        event.stopPropagation();
-      });
-      nameEl.addEventListener("click", (event) => {
-        event.stopPropagation();
-        beginEditNodeName(node, nameEl);
+        if (nameEl.isContentEditable) event.stopPropagation();
       });
       nameEl.addEventListener("keydown", (event) => {
         if (!nameEl.isContentEditable) return;
@@ -922,6 +924,18 @@ function renderWorldCanvas() {
   renderInspector();
 }
 
+function updateSelectionUI() {
+  canvasContent.querySelectorAll(".world-node").forEach((card) => {
+    const id = card.dataset.id;
+    card.classList.toggle("selected", selectedNodeIds.has(id));
+    card.classList.toggle("linking", id === linkingFrom);
+    card.classList.toggle("connection-target", connectionMode && id !== linkingFrom);
+    card.classList.toggle("is-connecting", connectionMode);
+  });
+  drawWorldWires();
+  renderInspector();
+}
+
 function nodeIcon(node) {
   if (node.type === "folder") return "📁";
   if (node.type === "file") {
@@ -959,25 +973,43 @@ function renderListItems(node) {
   </ul>`;
 }
 
-function handleNodeClick(id) {
-  selectedNodeId = id;
+function handleNodeClick(id, event = null) {
+  if (nodeDragMoved) return;
   selectedLinkKey = null;
   if (!connectionMode) {
     linkingFrom = null;
-  } else if (!linkingFrom) {
-    linkingFrom = id;
-  } else if (linkingFrom !== id) {
-    const key = linkKey(linkingFrom, id);
-    const exists = currentWorld.links.some((link) => linkKey(link[0], link[1]) === key);
-    if (!exists) currentWorld.links.push([linkingFrom, id, DEFAULT_LINK_COLOR]);
-    selectedLinkKey = key;
-    linkingFrom = null;
-    connectionMode = false;
-    saveCurrentWorld();
-  } else if (linkingFrom === id) {
-    linkingFrom = null;
+    const additive = Boolean(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+    const toggle = Boolean(event && (event.ctrlKey || event.metaKey));
+    if (additive) {
+      if (toggle && selectedNodeIds.has(id)) {
+        selectedNodeIds.delete(id);
+        if (selectedNodeId === id) selectedNodeId = selectedNodeIds.values().next().value ?? null;
+      } else {
+        selectedNodeIds.add(id);
+        selectedNodeId = id;
+      }
+    } else {
+      selectedNodeIds = new Set([id]);
+      selectedNodeId = id;
+    }
+  } else {
+    selectedNodeId = id;
+    selectedNodeIds = new Set([id]);
+    if (!linkingFrom) {
+      linkingFrom = id;
+    } else if (linkingFrom !== id) {
+      const key = linkKey(linkingFrom, id);
+      const exists = currentWorld.links.some((link) => linkKey(link[0], link[1]) === key);
+      if (!exists) currentWorld.links.push([linkingFrom, id, DEFAULT_LINK_COLOR]);
+      selectedLinkKey = key;
+      linkingFrom = null;
+      connectionMode = false;
+      saveCurrentWorld();
+    } else {
+      linkingFrom = null;
+    }
   }
-  renderWorldCanvas();
+  updateSelectionUI();
 }
 
 function startConnectionAt(id) {
@@ -993,8 +1025,9 @@ function startConnectionAt(id) {
     linkingFrom = id;
   }
   selectedNodeId = id;
+  selectedNodeIds = new Set([id]);
   selectedLinkKey = null;
-  renderWorldCanvas();
+  updateSelectionUI();
 }
 
 function drawWorldWires() {
@@ -1019,6 +1052,7 @@ function drawWorldWires() {
       event.stopPropagation();
       selectedLinkKey = key;
       selectedNodeId = null;
+      selectedNodeIds = new Set();
       linkingFrom = null;
       connectionMode = false;
       renderWorldCanvas();
@@ -1162,29 +1196,50 @@ function renderInspector() {
 }
 
 function startDrag(event) {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || connectionMode) return;
   const el = event.currentTarget;
   const id = el.dataset.id;
   const node = currentWorld.nodes.find((item) => item.id === id);
+  if (!node) return;
+  const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+  if (!selectedNodeIds.has(id) && !additive) {
+    selectedNodeIds = new Set([id]);
+    selectedNodeId = id;
+    updateSelectionUI();
+  }
+  const movingIds = new Set(selectedNodeIds);
+  movingIds.add(id);
+  const moving = currentWorld.nodes
+    .filter((item) => movingIds.has(item.id))
+    .map((item) => ({ node: item, x: item.x, y: item.y }));
   const startX = event.clientX;
   const startY = event.clientY;
-  const originX = node.x;
-  const originY = node.y;
   el.setPointerCapture(event.pointerId);
   let moved = false;
 
   const move = (moveEvent) => {
     moved = true;
-    node.x = originX + (moveEvent.clientX - startX) / canvasZoom;
-    node.y = originY + (moveEvent.clientY - startY) / canvasZoom;
-    el.style.left = `${node.x}px`;
-    el.style.top = `${node.y}px`;
+    const deltaX = (moveEvent.clientX - startX) / canvasZoom;
+    const deltaY = (moveEvent.clientY - startY) / canvasZoom;
+    for (const item of moving) {
+      item.node.x = item.x + deltaX;
+      item.node.y = item.y + deltaY;
+      const card = canvasContent.querySelector(`[data-id="${CSS.escape(item.node.id)}"]`);
+      if (card) {
+        card.style.left = `${item.node.x}px`;
+        card.style.top = `${item.node.y}px`;
+      }
+    }
     drawWorldWires();
   };
   const up = () => {
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
-    if (moved) saveCurrentWorld();
+    if (moved) {
+      nodeDragMoved = true;
+      setTimeout(() => { nodeDragMoved = false; }, 0);
+      saveCurrentWorld();
+    }
   };
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
@@ -1229,14 +1284,17 @@ function resizeNode(node, delta) {
 }
 
 function nudgeSelectedNode(deltaX, deltaY) {
-  const node = currentWorld?.nodes.find((item) => item.id === selectedNodeId);
-  if (!node) return;
-  node.x += deltaX;
-  node.y += deltaY;
-  const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
-  if (card) {
-    card.style.left = `${node.x}px`;
-    card.style.top = `${node.y}px`;
+  const ids = selectedNodeIds.size ? selectedNodeIds : new Set([selectedNodeId]);
+  const nodes = (currentWorld?.nodes || []).filter((item) => ids.has(item.id));
+  if (!nodes.length) return;
+  for (const node of nodes) {
+    node.x += deltaX;
+    node.y += deltaY;
+    const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+    if (card) {
+      card.style.left = `${node.x}px`;
+      card.style.top = `${node.y}px`;
+    }
   }
   drawWorldWires();
   clearTimeout(nodeNudgeSaveTimer);
@@ -1251,11 +1309,12 @@ function removeSelected() {
     renderWorldCanvas();
     return;
   }
-  if (!selectedNodeId) return;
-  const id = selectedNodeId;
-  currentWorld.nodes = currentWorld.nodes.filter((item) => item.id !== id);
-  currentWorld.links = currentWorld.links.filter((link) => !link.includes(id));
+  const ids = selectedNodeIds.size ? selectedNodeIds : new Set([selectedNodeId].filter(Boolean));
+  if (!ids.size) return;
+  currentWorld.nodes = currentWorld.nodes.filter((item) => !ids.has(item.id));
+  currentWorld.links = currentWorld.links.filter((link) => !link.some((id) => ids.has(id)));
   selectedNodeId = null;
+  selectedNodeIds = new Set();
   linkingFrom = null;
   saveCurrentWorld();
   renderWorldCanvas();
@@ -1364,7 +1423,14 @@ canvasContent.addEventListener("dblclick", (event) => {
   const nodeEl = event.target.closest(".world-node");
   if (!nodeEl || !currentWorld) return;
   const node = currentWorld.nodes.find((item) => item.id === nodeEl.dataset.id);
-  if (node?.type === "file") openNodeFile(node);
+  if (!node) return;
+  if (node.type === "file") {
+    openNodeFile(node);
+  } else if (node.type === "note") {
+    const freshEl = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+    const nameEl = freshEl?.querySelector(".world-node-name");
+    if (nameEl) beginEditNodeName(node, nameEl);
+  }
 });
 worldCanvas.addEventListener("auxclick", (event) => {
   if (event.button === 1) event.preventDefault();
@@ -1378,11 +1444,19 @@ window.AppShortcuts = {
   isDetailVisible: () => !worldDetail.classList.contains("hidden"),
   isWorldsVisible: () => !worldsView.classList.contains("hidden"),
   saveCurrentWorld: () => currentWorld && saveCurrentWorld(),
-  hasSelectionState: () => Boolean(connectionMode || linkingFrom || selectedNodeId || selectedLinkKey),
+  hasSelectionState: () => Boolean(connectionMode || linkingFrom || selectedNodeId || selectedNodeIds.size || selectedLinkKey),
   clearSelection: () => {
     connectionMode = false;
     linkingFrom = null;
     selectedNodeId = null;
+    selectedNodeIds = new Set();
+    selectedLinkKey = null;
+    renderWorldCanvas();
+  },
+  selectAllNodes: () => {
+    if (!currentWorld) return;
+    selectedNodeIds = new Set(currentWorld.nodes.map((node) => node.id));
+    selectedNodeId = selectedNodeIds.values().next().value ?? null;
     selectedLinkKey = null;
     renderWorldCanvas();
   },

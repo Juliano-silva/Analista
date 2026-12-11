@@ -28,8 +28,10 @@ const buttonPromptCancel = document.getElementById("btn-prompt-cancel");
 const buttonPromptConfirm = document.getElementById("btn-prompt-confirm");
 const IMAGE_PATTERN = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$/i;
 const MIN_NODE_WIDTH = 120;
-const MAX_NODE_WIDTH = 480;
+const MAX_NODE_WIDTH = 640;
 const NODE_WIDTH_STEP = 60;
+const NODE_WIDTH_WHEEL_STEP = 30;
+const CANVAS_DOT_SIZE = 24;
 let imageZoom = 1;
 
 let authMode = "login";
@@ -46,6 +48,9 @@ let canvasZoom = 1;
 let canvasPanX = 0;
 let canvasPanY = 0;
 let activeCanvasPan = null;
+let canvasPanMoved = false;
+let nodeResizeSaveTimer = null;
+let nodeNudgeSaveTimer = null;
 const DEFAULT_LINK_COLOR = "#657087";
 const DEFAULT_NODE_COLOR = "#171d2a";
 const MIN_CANVAS_ZOOM = 0.5;
@@ -66,11 +71,17 @@ function setCanvasZoom(value) {
 
 function updateCanvasTransform() {
   canvasContent.style.transform = `translate(${canvasPanX}px, ${canvasPanY}px) scale(${canvasZoom})`;
+  worldCanvas.style.backgroundPosition = `${canvasPanX}px ${canvasPanY}px`;
+  worldCanvas.style.backgroundSize = `${CANVAS_DOT_SIZE * canvasZoom}px ${CANVAS_DOT_SIZE * canvasZoom}px`;
 }
 
 function startCanvasPan(event) {
-  if (event.button !== 1 || event.target.closest(".canvas-zoom-controls")) return;
+  if (event.target.closest(".canvas-zoom-controls")) return;
+  const onNode = event.target.closest(".world-node");
+  const onWire = event.target.closest(".world-wires path");
+  if (event.button !== 1 && (event.button !== 0 || onNode || onWire)) return;
   event.preventDefault();
+  canvasPanMoved = false;
   activeCanvasPan = {
     pointerId: event.pointerId,
     startX: event.clientX,
@@ -84,8 +95,11 @@ function startCanvasPan(event) {
 
 function moveCanvasPan(event) {
   if (!activeCanvasPan || event.pointerId !== activeCanvasPan.pointerId) return;
-  canvasPanX = activeCanvasPan.originX + event.clientX - activeCanvasPan.startX;
-  canvasPanY = activeCanvasPan.originY + event.clientY - activeCanvasPan.startY;
+  const deltaX = event.clientX - activeCanvasPan.startX;
+  const deltaY = event.clientY - activeCanvasPan.startY;
+  if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) canvasPanMoved = true;
+  canvasPanX = activeCanvasPan.originX + deltaX;
+  canvasPanY = activeCanvasPan.originY + deltaY;
   updateCanvasTransform();
 }
 
@@ -95,9 +109,26 @@ function endCanvasPan(event) {
   worldCanvas.classList.remove("is-panning");
 }
 
-function panCanvasWithWheel(event) {
+function zoomCanvasAt(clientX, clientY, delta) {
+  const next = Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, Math.round((canvasZoom + delta) * 10) / 10));
+  if (next === canvasZoom) return;
+  const rect = worldCanvas.getBoundingClientRect();
+  const pointerX = clientX - rect.left;
+  const pointerY = clientY - rect.top;
+  const ratio = next / canvasZoom;
+  canvasPanX = pointerX - (pointerX - canvasPanX) * ratio;
+  canvasPanY = pointerY - (pointerY - canvasPanY) * ratio;
+  setCanvasZoom(next);
+}
+
+function handleCanvasWheel(event) {
   if (event.target.closest(".canvas-zoom-controls")) return;
   event.preventDefault();
+
+  if (event.ctrlKey) {
+    zoomCanvasAt(event.clientX, event.clientY, event.deltaY < 0 ? CANVAS_ZOOM_STEP : -CANVAS_ZOOM_STEP);
+    return;
+  }
 
   const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? worldCanvas.clientHeight : 1;
   const deltaX = event.deltaX * multiplier;
@@ -109,6 +140,20 @@ function panCanvasWithWheel(event) {
     canvasPanY -= deltaY;
   }
   updateCanvasTransform();
+}
+
+function handleCanvasClick(event) {
+  if (canvasPanMoved) {
+    canvasPanMoved = false;
+    return;
+  }
+  if (event.target.closest(".world-node, .world-wires path, .canvas-zoom-controls")) return;
+  if (!selectedNodeId && !selectedLinkKey && !connectionMode && !linkingFrom) return;
+  selectedNodeId = null;
+  selectedLinkKey = null;
+  linkingFrom = null;
+  connectionMode = false;
+  renderWorldCanvas();
 }
 
 function escapeHtml(value) {
@@ -522,10 +567,12 @@ function openWorld(id) {
 }
 
 function nodePosition(nodesLength) {
-  const gap = 190;
+  const centerX = (worldCanvas.clientWidth / 2 - canvasPanX) / canvasZoom;
+  const centerY = (worldCanvas.clientHeight / 2 - canvasPanY) / canvasZoom;
+  const offset = (nodesLength % 8) * 22;
   return {
-    x: 50 + ((nodesLength * gap) % 520),
-    y: 50 + (Math.floor(nodesLength / 3) * 130),
+    x: Math.round(centerX - 75 + offset),
+    y: Math.round(centerY - 50 + offset),
   };
 }
 
@@ -587,9 +634,15 @@ function renderWorldCanvas() {
     el.innerHTML = `
       ${visual}
       <span class="world-node-name"><small class="world-node-type">${nodeTypeLabel(node)}</small>${escapeHtml(node.name)}${node.type === "list" ? listProgress(node) : ""}</span>
-      <button class="node-connect" type="button" aria-label="Conectar ${escapeHtml(node.name)}">${connectionMode && node.id === linkingFrom ? "Selecionado" : "Conectar"}</button>`;
+      <button class="node-connect" type="button" title="Conectar (C)" aria-label="Conectar ${escapeHtml(node.name)}">${connectionMode && node.id === linkingFrom ? "Selecionado" : "Conectar"}</button>`;
     el.addEventListener("pointerdown", startDrag);
     el.addEventListener("click", () => handleNodeClick(node.id));
+    el.addEventListener("wheel", (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      resizeNode(node, event.deltaY < 0 ? NODE_WIDTH_WHEEL_STEP : -NODE_WIDTH_WHEEL_STEP);
+    }, { passive: false });
     const connectButton = el.querySelector(".node-connect");
     connectButton.addEventListener("pointerdown", (event) => event.stopPropagation());
     connectButton.addEventListener("click", (event) => {
@@ -714,12 +767,7 @@ function renderInspector() {
         drawWorldWires();
       });
       document.getElementById("link-color").addEventListener("change", saveCurrentWorld);
-      document.getElementById("btn-remove-link").addEventListener("click", () => {
-        currentWorld.links = currentWorld.links.filter((item) => item !== link);
-        selectedLinkKey = null;
-        saveCurrentWorld();
-        renderWorldCanvas();
-      });
+      document.getElementById("btn-remove-link").addEventListener("click", removeSelected);
       return;
     }
     selectedLinkKey = null;
@@ -749,14 +797,13 @@ function renderInspector() {
       <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
     </label>
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
-    ${node.type === "file" ? `
-      <button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>
-      <h4>Tamanho do card</h4>
-      <div class="node-size-controls">
-        <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
-        <span id="node-size-level">${clampNodeWidth(node.width)}px</span>
-        <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
-      </div>` : ""}
+    ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
+    <h4>Tamanho do card</h4>
+    <div class="node-size-controls">
+      <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
+      <span id="node-size-level">${clampNodeWidth(node.width)}px</span>
+      <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
+    </div>
     ${node.type === "list" ? `
       <h4>Itens da lista</h4>
       <div class="list-items">
@@ -814,26 +861,13 @@ function renderInspector() {
       renderWorldCanvas();
     });
   }
-  const openNodeFile = document.getElementById("btn-open-node-file");
-  if (openNodeFile) {
-    openNodeFile.addEventListener("click", () => {
-      const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
-      const index = (library?.files || []).findIndex(
-        (item) => (item.relative || item.name) === node.name,
-      );
-      if (index >= 0) openLibraryFile(library.id, index);
-    });
-    document.getElementById("btn-node-smaller").addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
-    document.getElementById("btn-node-bigger").addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
+  const openNodeFileButton = document.getElementById("btn-open-node-file");
+  if (openNodeFileButton) {
+    openNodeFileButton.addEventListener("click", () => openNodeFile(node));
   }
-  document.getElementById("btn-remove-node").addEventListener("click", () => {
-    currentWorld.nodes = currentWorld.nodes.filter((item) => item.id !== node.id);
-    currentWorld.links = currentWorld.links.filter((link) => !link.includes(node.id));
-    selectedNodeId = null;
-    linkingFrom = null;
-    saveCurrentWorld();
-    renderWorldCanvas();
-  });
+  document.getElementById("btn-node-smaller").addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
+  document.getElementById("btn-node-bigger").addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
+  document.getElementById("btn-remove-node").addEventListener("click", removeSelected);
 }
 
 function startDrag(event) {
@@ -850,20 +884,8 @@ function startDrag(event) {
 
   const move = (moveEvent) => {
     moved = true;
-    node.x = Math.max(
-      0,
-      Math.min(
-        worldCanvas.clientWidth - el.offsetWidth,
-        originX + (moveEvent.clientX - startX) / canvasZoom,
-      ),
-    );
-    node.y = Math.max(
-      0,
-      Math.min(
-        worldCanvas.clientHeight - el.offsetHeight,
-        originY + (moveEvent.clientY - startY) / canvasZoom,
-      ),
-    );
+    node.x = originX + (moveEvent.clientX - startX) / canvasZoom;
+    node.y = originY + (moveEvent.clientY - startY) / canvasZoom;
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
     drawWorldWires();
@@ -879,8 +901,64 @@ function startDrag(event) {
 
 function resizeNode(node, delta) {
   node.width = clampNodeWidth((Number(node.width) || 150) + delta);
+  const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+  if (card) card.style.width = `${node.width}px`;
+  const level = document.getElementById("node-size-level");
+  if (level && selectedNodeId === node.id) level.textContent = `${node.width}px`;
+  drawWorldWires();
+  clearTimeout(nodeResizeSaveTimer);
+  nodeResizeSaveTimer = setTimeout(saveCurrentWorld, 400);
+}
+
+function nudgeSelectedNode(deltaX, deltaY) {
+  const node = currentWorld?.nodes.find((item) => item.id === selectedNodeId);
+  if (!node) return;
+  node.x += deltaX;
+  node.y += deltaY;
+  const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+  if (card) {
+    card.style.left = `${node.x}px`;
+    card.style.top = `${node.y}px`;
+  }
+  drawWorldWires();
+  clearTimeout(nodeNudgeSaveTimer);
+  nodeNudgeSaveTimer = setTimeout(saveCurrentWorld, 400);
+}
+
+function removeSelected() {
+  if (selectedLinkKey) {
+    currentWorld.links = currentWorld.links.filter((link) => linkKey(link[0], link[1]) !== selectedLinkKey);
+    selectedLinkKey = null;
+    saveCurrentWorld();
+    renderWorldCanvas();
+    return;
+  }
+  if (!selectedNodeId) return;
+  const id = selectedNodeId;
+  currentWorld.nodes = currentWorld.nodes.filter((item) => item.id !== id);
+  currentWorld.links = currentWorld.links.filter((link) => !link.includes(id));
+  selectedNodeId = null;
+  linkingFrom = null;
   saveCurrentWorld();
   renderWorldCanvas();
+}
+
+function openNodeFile(node) {
+  const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
+  const index = (library?.files || []).findIndex(
+    (item) => (item.relative || item.name) === node.name,
+  );
+  if (index >= 0) openLibraryFile(library.id, index);
+}
+
+async function addNoteFromPrompt() {
+  const name = await askUser({ title: "Nova nota", label: "Texto da nota", confirmText: "Criar nota" });
+  if (name) addNode("note", name);
+}
+
+async function addListFromPrompt() {
+  const name = await askUser({ title: "Nova lista", label: "Nome da lista", confirmText: "Criar lista" });
+  if (name) addNode("list", name, { items: [] });
 }
 
 async function deleteCurrentWorld() {
@@ -960,14 +1038,9 @@ libraryFileInput.addEventListener("change", () => {
     setLibraryStatus("Selecione ao menos um arquivo.", true);
   }
 });
-document.getElementById("btn-add-note").addEventListener("click", async () => {
-  const name = await askUser({ title: "Nova nota", label: "Texto da nota", confirmText: "Criar nota" });
-  if (name) addNode("note", name);
-});
-document.getElementById("btn-add-list").addEventListener("click", async () => {
-  const name = await askUser({ title: "Nova lista", label: "Nome da lista", confirmText: "Criar lista" });
-  if (name) addNode("list", name, { items: [] });
-});
+document.getElementById("btn-add-note").addEventListener("click", addNoteFromPrompt);
+document.getElementById("btn-add-list").addEventListener("click", addListFromPrompt);
+document.getElementById("btn-shortcuts").addEventListener("click", () => document.getElementById("shortcuts-dialog").showModal());
 document.getElementById("btn-add-folder").addEventListener("click", () => {
   const librarySelect = document.getElementById("folder-library");
   populateFolderOptions(librarySelect.value);
@@ -993,10 +1066,141 @@ worldCanvas.addEventListener("pointermove", moveCanvasPan);
 worldCanvas.addEventListener("pointerup", endCanvasPan);
 worldCanvas.addEventListener("pointercancel", endCanvasPan);
 worldCanvas.addEventListener("lostpointercapture", endCanvasPan);
+worldCanvas.addEventListener("click", handleCanvasClick);
 worldCanvas.addEventListener("auxclick", (event) => {
   if (event.button === 1) event.preventDefault();
 });
-worldCanvas.addEventListener("wheel", panCanvasWithWheel, { passive: false });
+worldCanvas.addEventListener("wheel", handleCanvasWheel, { passive: false });
+
+function isTypingTarget(target) {
+  return target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+}
+
+document.addEventListener("keydown", (event) => {
+  if (isTypingTarget(event.target)) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (document.getElementById("app").classList.contains("hidden")) return;
+
+  const key = event.key;
+  const lower = key.toLowerCase();
+  const detailVisible = !worldDetail.classList.contains("hidden");
+  const libraryVisible = !libraryView.classList.contains("hidden");
+  const worldsVisible = !worldsView.classList.contains("hidden");
+
+  if ((event.ctrlKey || event.metaKey) && lower === "s") {
+    event.preventDefault();
+    if (detailVisible && currentWorld) saveCurrentWorld();
+    return;
+  }
+
+  if (key === "Escape") {
+    if (detailVisible && (connectionMode || linkingFrom || selectedNodeId || selectedLinkKey)) {
+      event.preventDefault();
+      connectionMode = false;
+      linkingFrom = null;
+      selectedNodeId = null;
+      selectedLinkKey = null;
+      renderWorldCanvas();
+    }
+    return;
+  }
+
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+  if (key === "?") {
+    event.preventDefault();
+    document.getElementById("shortcuts-dialog").showModal();
+    return;
+  }
+  if (lower === "1") {
+    showView("worlds");
+    return;
+  }
+  if (lower === "2") {
+    showView("library");
+    return;
+  }
+
+  if (detailVisible) {
+    if (lower === "n") {
+      event.preventDefault();
+      addNoteFromPrompt();
+      return;
+    }
+    if (lower === "l") {
+      event.preventDefault();
+      addListFromPrompt();
+      return;
+    }
+    if (lower === "f") {
+      event.preventDefault();
+      document.getElementById("btn-add-folder").click();
+      return;
+    }
+    if (lower === "c" && selectedNodeId) {
+      event.preventDefault();
+      startConnectionAt(selectedNodeId);
+      return;
+    }
+    if (key === "Delete" || key === "Backspace") {
+      if (selectedNodeId || selectedLinkKey) {
+        event.preventDefault();
+        removeSelected();
+      }
+      return;
+    }
+    if (key === "Enter") {
+      if (event.target.closest("button, a")) return;
+      const node = currentWorld?.nodes.find((item) => item.id === selectedNodeId);
+      if (node?.type === "file") {
+        event.preventDefault();
+        openNodeFile(node);
+      }
+      return;
+    }
+    if (key === "+" || key === "=") {
+      event.preventDefault();
+      setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP);
+      return;
+    }
+    if (key === "-" || key === "_") {
+      event.preventDefault();
+      setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP);
+      return;
+    }
+    if (lower === "0") {
+      event.preventDefault();
+      setCanvasZoom(1);
+      return;
+    }
+    if (key.startsWith("Arrow")) {
+      const node = currentWorld?.nodes.find((item) => item.id === selectedNodeId);
+      if (!node) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 50 : 10;
+      if (key === "ArrowLeft") nudgeSelectedNode(-step, 0);
+      if (key === "ArrowRight") nudgeSelectedNode(step, 0);
+      if (key === "ArrowUp") nudgeSelectedNode(0, -step);
+      if (key === "ArrowDown") nudgeSelectedNode(0, step);
+      return;
+    }
+  } else if (worldsVisible) {
+    if (lower === "n") {
+      event.preventDefault();
+      worldDialog.showModal();
+    }
+  } else if (libraryVisible) {
+    if (lower === "u") {
+      event.preventDefault();
+      libraryFileInput.click();
+      return;
+    }
+    if (key === "Enter" && !buttonAddFiles.disabled && !event.target.closest("button")) {
+      event.preventDefault();
+      addLibrary();
+    }
+  }
+});
 
 setCanvasZoom(canvasZoom);
 if (window.AUTHENTICATED) {

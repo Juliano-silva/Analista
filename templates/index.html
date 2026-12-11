@@ -42,6 +42,7 @@
       </nav>
       <div class="topbar-actions">
         <span class="user-email" id="user-email">{{ user_email | default('') }}</span>
+        <button class="btn btn-ghost" id="btn-shortcuts" type="button" title="Atalhos (?)">Atalhos</button>
         <button class="btn btn-ghost" id="btn-logout" type="button">Sair</button>
       </div>
     </header>
@@ -53,7 +54,7 @@
             <span class="eyebrow">Área principal</span>
             <h2>Meus mundos</h2>
           </div>
-          <button class="btn btn-primary" id="btn-new-world" type="button">+ Novo mundo</button>
+          <button class="btn btn-primary" id="btn-new-world" type="button" title="Novo mundo (N)">+ Novo mundo</button>
         </div>
         <div class="world-grid" id="world-grid"></div>
       </section>
@@ -82,21 +83,20 @@
             <h2 id="detail-title"></h2>
           </div>
           <div class="detail-actions">
-            <button class="btn" id="btn-add-note" type="button">+ Nota</button>
-            <button class="btn" id="btn-add-folder" type="button">+ Arquivo</button>
-            <button class="btn" id="btn-add-list" type="button">+ Lista</button>
+            <button class="btn" id="btn-add-note" type="button" title="Nova nota (N)">+ Nota</button>
+            <button class="btn" id="btn-add-folder" type="button" title="Adicionar arquivo (F)">+ Arquivo</button>
+            <button class="btn" id="btn-add-list" type="button" title="Nova lista (L)">+ Lista</button>
             <button class="btn btn-danger" id="btn-delete-world" type="button">Excluir</button>
           </div>
         </div>
         <div class="detail-layout">
           <div class="canvas" id="world-canvas">
             <div class="canvas-zoom-controls" role="group" aria-label="Controles de zoom do mapa">
-              <button class="btn" id="btn-zoom-out" type="button" aria-label="Diminuir zoom">−</button>
+              <button class="btn" id="btn-zoom-out" type="button" aria-label="Diminuir zoom" title="Diminuir zoom (−)">−</button>
               <span id="canvas-zoom-level" aria-live="polite">100%</span>
-              <button class="btn" id="btn-zoom-in" type="button" aria-label="Aumentar zoom">+</button>
+              <button class="btn" id="btn-zoom-in" type="button" aria-label="Aumentar zoom" title="Aumentar zoom (+)">+</button>
             </div>
             <div class="canvas-content" id="canvas-content">
-              <div class="canvas-dots" aria-hidden="true"></div>
               <svg class="world-wires" id="world-wires" aria-hidden="true"></svg>
             </div>
           </div>
@@ -164,6 +164,37 @@
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-prompt-cancel" type="button">Cancelar</button>
           <button class="btn btn-primary" id="btn-prompt-confirm" type="submit">Confirmar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="shortcuts-dialog">
+      <form method="dialog">
+        <h2>Atalhos</h2>
+        <div class="shortcuts-list">
+          <h3>Mapa</h3>
+          <p><span>Mover o mapa</span><span><kbd>Arrastar o fundo</kbd></span></p>
+          <p><span>Zoom no mapa</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
+          <p><span>Zoom + / − / 100%</span><span><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></span></p>
+          <h3>Cards</h3>
+          <p><span>Redimensionar card</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
+          <p><span>Mover card selecionado</span><span><kbd>Setas</kbd> (Shift acelera)</span></p>
+          <p><span>Conectar card selecionado</span><span><kbd>C</kbd></span></p>
+          <p><span>Abrir arquivo do card</span><span><kbd>Enter</kbd></span></p>
+          <p><span>Remover card/conexão</span><span><kbd>Del</kbd></span></p>
+          <p><span>Cancelar/deselecionar</span><span><kbd>Esc</kbd></span></p>
+          <h3>Criar</h3>
+          <p><span>Nova nota</span><span><kbd>N</kbd></span></p>
+          <p><span>Nova lista</span><span><kbd>L</kbd></span></p>
+          <p><span>Adicionar arquivo</span><span><kbd>F</kbd></span></p>
+          <p><span>Novo mundo (tela de mundos)</span><span><kbd>N</kbd></span></p>
+          <p><span>Selecionar arquivos (biblioteca)</span><span><kbd>U</kbd></span></p>
+          <h3>Navegação</h3>
+          <p><span>Mundos / Biblioteca</span><span><kbd>1</kbd> <kbd>2</kbd></span></p>
+          <p><span>Mostrar atalhos</span><span><kbd>?</kbd></span></p>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-primary" type="submit">Fechar</button>
         </div>
       </form>
     </dialog>

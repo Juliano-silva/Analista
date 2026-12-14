@@ -243,9 +243,22 @@ function drawWires() {
     const x2 = b.offsetLeft + b.offsetWidth / 2;
     const y2 = b.offsetTop + b.offsetHeight / 2;
     const dx = Math.abs(x2 - x1) * 0.45;
+    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const width = Number(link[3]);
+    const strokeWidth = Number.isFinite(width) ? Math.min(12, Math.max(1, Math.round(width))) : 2;
+    const border = /^#[0-9a-f]{6}$/i.test(link[4] || "") ? link[4] : "";
+    if (border) {
+      const borderPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      borderPath.setAttribute("d", d);
+      borderPath.style.stroke = border;
+      borderPath.style.strokeWidth = `${strokeWidth + 4}px`;
+      borderPath.style.pointerEvents = "none";
+      wires.appendChild(borderPath);
+    }
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+    path.setAttribute("d", d);
     path.style.stroke = /^#[0-9a-f]{6}$/i.test(link[2] || "") ? link[2] : "#657087";
+    path.style.strokeWidth = `${strokeWidth}px`;
     path.style.pointerEvents = "none";
     wires.appendChild(path);
   }

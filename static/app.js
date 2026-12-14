@@ -61,12 +61,20 @@ let canvasPanMoved = false;
 let nodeResizeSaveTimer = null;
 let nodeNudgeSaveTimer = null;
 let cardInteractionActive = false;
+let activeMarquee = null;
+let marqueeMoved = false;
+let spacePanHeld = false;
 const DEFAULT_LINK_COLOR = "#657087";
 const DEFAULT_NODE_COLOR = "#171d2a";
 const DEFAULT_FONT_COLOR = "#edf1f7";
 const MIN_CANVAS_ZOOM = 0.5;
 const MAX_CANVAS_ZOOM = 2;
 const CANVAS_ZOOM_STEP = 0.1;
+const MIN_LINK_WIDTH = 1;
+const MAX_LINK_WIDTH = 12;
+const DEFAULT_LINK_WIDTH = 2;
+const LINK_BORDER_EXTRA = 4;
+const PALETTE_LIMIT = 18;
 const DEFAULT_INSPECTOR_WIDTH = 280;
 const MIN_INSPECTOR_WIDTH = 220;
 const MAX_INSPECTOR_WIDTH = 720;
@@ -89,6 +97,72 @@ let shareInfo = null;
 
 function linkKey(aId, bId) {
   return [aId, bId].sort().join("|");
+}
+
+function linkWidth(link) {
+  const width = Number(link[3]);
+  return Number.isFinite(width)
+    ? Math.min(MAX_LINK_WIDTH, Math.max(MIN_LINK_WIDTH, Math.round(width)))
+    : DEFAULT_LINK_WIDTH;
+}
+
+function linkBorder(link) {
+  return /^#[0-9a-f]{6}$/i.test(link[4] || "") ? link[4] : "";
+}
+
+function worldPalette() {
+  if (!currentWorld) return [];
+  currentWorld.palette = Array.isArray(currentWorld.palette)
+    ? currentWorld.palette.filter((color) => /^#[0-9a-f]{6}$/i.test(color || ""))
+    : [];
+  return currentWorld.palette;
+}
+
+function seedPaletteFromWorld() {
+  if (!currentWorld) return;
+  const palette = worldPalette();
+  const used = [];
+  for (const node of currentWorld.nodes || []) {
+    used.push(node.color, node.fontColor);
+  }
+  for (const link of currentWorld.links || []) {
+    used.push(link[2], link[4]);
+  }
+  for (const color of used) {
+    if (!/^#[0-9a-f]{6}$/i.test(color || "")) continue;
+    const normalized = color.toLowerCase();
+    if (!palette.includes(normalized)) palette.push(normalized);
+  }
+  currentWorld.palette = palette.slice(-PALETTE_LIMIT);
+}
+
+function rememberColor(color) {
+  if (!currentWorld || !/^#[0-9a-f]{6}$/i.test(color || "")) return;
+  const normalized = color.toLowerCase();
+  const palette = worldPalette().filter((item) => item.toLowerCase() !== normalized);
+  currentWorld.palette = [normalized, ...palette].slice(0, PALETTE_LIMIT);
+  refreshColorPalettes();
+}
+
+function colorPaletteMarkup(targetId) {
+  const palette = worldPalette();
+  if (!palette.length) return "";
+  return `<div class="color-palette" data-palette-target="${escapeAttribute(targetId)}">
+    ${palette.map((color) => `<button type="button" class="palette-swatch" style="--swatch:${escapeAttribute(color)}" data-color="${escapeAttribute(color)}" title="Usar ${escapeAttribute(color)}" aria-label="Usar cor ${escapeAttribute(color)}"></button>`).join("")}
+  </div>`;
+}
+
+function refreshColorPalettes() {
+  worldInspector.querySelectorAll(".color-palette").forEach((paletteEl) => {
+    const markup = colorPaletteMarkup(paletteEl.dataset.paletteTarget);
+    if (!markup) {
+      paletteEl.remove();
+      return;
+    }
+    const template = document.createElement("template");
+    template.innerHTML = markup;
+    paletteEl.innerHTML = template.content.firstElementChild.innerHTML;
+  });
 }
 
 function setCanvasZoom(value) {
@@ -147,8 +221,13 @@ function startCanvasPan(event) {
   if (event.target.closest(".canvas-zoom-controls, .canvas-footer")) return;
   const onNode = event.target.closest(".world-node");
   const onWire = event.target.closest(".world-wires path");
-  if (event.button !== 1 && (event.button !== 0 || onNode || onWire)) return;
+  const middleButton = event.button === 1;
+  if (!middleButton && (event.button !== 0 || onNode || onWire)) return;
   event.preventDefault();
+  if (!middleButton && !spacePanHeld) {
+    startMarquee(event);
+    return;
+  }
   canvasPanMoved = false;
   activeCanvasPan = {
     pointerId: event.pointerId,
@@ -162,6 +241,10 @@ function startCanvasPan(event) {
 }
 
 function moveCanvasPan(event) {
+  if (activeMarquee && event.pointerId === activeMarquee.pointerId) {
+    updateMarquee(event);
+    return;
+  }
   if (!activeCanvasPan || event.pointerId !== activeCanvasPan.pointerId) return;
   const deltaX = event.clientX - activeCanvasPan.startX;
   const deltaY = event.clientY - activeCanvasPan.startY;
@@ -172,9 +255,83 @@ function moveCanvasPan(event) {
 }
 
 function endCanvasPan(event) {
+  if (activeMarquee && event.pointerId === activeMarquee.pointerId) {
+    endMarquee(event);
+    return;
+  }
   if (!activeCanvasPan || event.pointerId !== activeCanvasPan.pointerId) return;
   activeCanvasPan = null;
   worldCanvas.classList.remove("is-panning");
+}
+
+function startMarquee(event) {
+  marqueeMoved = false;
+  activeMarquee = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    bounds: worldCanvas.getBoundingClientRect(),
+    baseSelection: event.shiftKey || event.ctrlKey || event.metaKey ? new Set(selectedNodeIds) : new Set(),
+  };
+  worldCanvas.setPointerCapture(event.pointerId);
+  worldCanvas.classList.add("is-selecting");
+}
+
+function updateMarquee(event) {
+  const marquee = activeMarquee;
+  if (!marquee || event.pointerId !== marquee.pointerId) return;
+  const left = Math.min(marquee.startX, event.clientX);
+  const top = Math.min(marquee.startY, event.clientY);
+  const width = Math.abs(event.clientX - marquee.startX);
+  const height = Math.abs(event.clientY - marquee.startY);
+  if (width > 3 || height > 3) marqueeMoved = true;
+  let box = worldCanvas.querySelector(".selection-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "selection-box";
+    worldCanvas.appendChild(box);
+  }
+  box.style.left = `${left - marquee.bounds.left}px`;
+  box.style.top = `${top - marquee.bounds.top}px`;
+  box.style.width = `${width}px`;
+  box.style.height = `${height}px`;
+  if (!marqueeMoved || !currentWorld) return;
+  const x1 = (left - marquee.bounds.left - canvasPanX) / canvasZoom;
+  const y1 = (top - marquee.bounds.top - canvasPanY) / canvasZoom;
+  const x2 = x1 + width / canvasZoom;
+  const y2 = y1 + height / canvasZoom;
+  const next = new Set(marquee.baseSelection);
+  for (const node of currentWorld.nodes) {
+    const el = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+    if (!el) continue;
+    const nodeX = Number(node.x) || 0;
+    const nodeY = Number(node.y) || 0;
+    if (x1 < nodeX + el.offsetWidth && x2 > nodeX && y1 < nodeY + el.offsetHeight && y2 > nodeY) {
+      next.add(node.id);
+    }
+  }
+  applyMarqueeSelection(next);
+}
+
+function applyMarqueeSelection(ids) {
+  selectedNodeIds = ids;
+  selectedNodeId = ids.values().next().value ?? null;
+  selectedLinkKey = null;
+  canvasContent.querySelectorAll(".world-node").forEach((card) => {
+    card.classList.toggle("selected", ids.has(card.dataset.id));
+  });
+}
+
+function endMarquee(event) {
+  const marquee = activeMarquee;
+  if (!marquee || event.pointerId !== marquee.pointerId) return;
+  activeMarquee = null;
+  worldCanvas.classList.remove("is-selecting");
+  worldCanvas.querySelector(".selection-box")?.remove();
+  if (marqueeMoved) {
+    canvasPanMoved = true;
+    updateSelectionUI();
+  }
 }
 
 function zoomCanvasAt(clientX, clientY, delta) {
@@ -792,6 +949,7 @@ function openWorld(id) {
   document.getElementById("detail-title").textContent = currentWorld.name;
   showView("detail");
   restoreInspectorWidth();
+  seedPaletteFromWorld();
   renderWorldCanvas();
   restoreViewport();
 }
@@ -1161,11 +1319,24 @@ function drawWorldWires() {
     const x2 = b.offsetLeft + b.offsetWidth / 2;
     const y2 = b.offsetTop + b.offsetHeight / 2;
     const dx = Math.abs(x2 - x1) * 0.45;
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
     const key = linkKey(aId, bId);
+    const width = linkWidth(link);
+    const border = linkBorder(link);
+    const selected = key === selectedLinkKey;
+    if (border) {
+      const borderPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      borderPath.setAttribute("d", d);
+      borderPath.style.stroke = border;
+      borderPath.style.strokeWidth = `${width + LINK_BORDER_EXTRA}px`;
+      borderPath.style.pointerEvents = "none";
+      worldWires.appendChild(borderPath);
+    }
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
     path.style.stroke = /^#[0-9a-f]{6}$/i.test(link[2] || "") ? link[2] : DEFAULT_LINK_COLOR;
-    if (key === selectedLinkKey) path.classList.add("wire-selected");
+    path.style.strokeWidth = `${selected ? width + 2 : width}px`;
+    if (selected) path.classList.add("wire-selected");
     path.addEventListener("click", (event) => {
       event.stopPropagation();
       selectedLinkKey = key;
@@ -1185,19 +1356,73 @@ function renderInspector() {
     if (link) {
       const a = currentWorld.nodes.find((item) => item.id === link[0]);
       const b = currentWorld.nodes.find((item) => item.id === link[1]);
+      const width = linkWidth(link);
+      const border = linkBorder(link);
       worldInspector.innerHTML = `
         <span class="world-node-type">Conexão</span>
         <h3>${escapeHtml(a?.name || "Ponto")} ↔ ${escapeHtml(b?.name || "Ponto")}</h3>
         <label class="color-control" for="link-color">Cor da linha
           <input id="link-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(link[2] || "") ? link[2] : DEFAULT_LINK_COLOR}">
         </label>
-        <p>Clique em outra linha para alterar a cor dela.</p>
+        ${colorPaletteMarkup("link-color")}
+        <h4>Estilo da linha</h4>
+        <label class="range-control" for="link-width">Espessura
+          <span class="range-row">
+            <button class="btn btn-small" id="btn-link-width-smaller" type="button" aria-label="Diminuir espessura">−</button>
+            <input id="link-width" type="range" min="${MIN_LINK_WIDTH}" max="${MAX_LINK_WIDTH}" step="1" value="${width}">
+            <button class="btn btn-small" id="btn-link-width-bigger" type="button" aria-label="Aumentar espessura">+</button>
+            <span id="link-width-level">${width}px</span>
+          </span>
+        </label>
+        <label class="color-control" for="link-border">Borda da linha
+          <input id="link-border" type="color" value="${border || "#0b0d12"}">
+        </label>
+        ${colorPaletteMarkup("link-border")}
+        <button class="btn btn-small" id="btn-clear-link-border" type="button" ${border ? "" : "disabled"}>Remover borda</button>
+        <p>Clique em outra linha para alterar o estilo dela.</p>
         <button class="btn btn-danger" id="btn-remove-link" type="button">Remover conexão</button>`;
-      document.getElementById("link-color").addEventListener("input", (event) => {
+      const linkColorInput = document.getElementById("link-color");
+      linkColorInput.addEventListener("input", (event) => {
         link[2] = event.target.value;
         drawWorldWires();
       });
-      document.getElementById("link-color").addEventListener("change", saveCurrentWorld);
+      linkColorInput.addEventListener("change", () => {
+        rememberColor(link[2]);
+        saveCurrentWorld();
+      });
+      const widthInput = document.getElementById("link-width");
+      const widthLevel = document.getElementById("link-width-level");
+      const setLinkWidth = (value) => {
+        link[3] = Math.min(MAX_LINK_WIDTH, Math.max(MIN_LINK_WIDTH, Math.round(value)));
+        widthInput.value = String(link[3]);
+        widthLevel.textContent = `${link[3]}px`;
+        drawWorldWires();
+      };
+      widthInput.addEventListener("input", () => setLinkWidth(Number(widthInput.value)));
+      widthInput.addEventListener("change", saveCurrentWorld);
+      document.getElementById("btn-link-width-smaller").addEventListener("click", () => {
+        setLinkWidth(linkWidth(link) - 1);
+        saveCurrentWorld();
+      });
+      document.getElementById("btn-link-width-bigger").addEventListener("click", () => {
+        setLinkWidth(linkWidth(link) + 1);
+        saveCurrentWorld();
+      });
+      const borderInput = document.getElementById("link-border");
+      borderInput.addEventListener("input", (event) => {
+        link[4] = event.target.value;
+        document.getElementById("btn-clear-link-border").disabled = false;
+        drawWorldWires();
+      });
+      borderInput.addEventListener("change", () => {
+        rememberColor(link[4]);
+        saveCurrentWorld();
+      });
+      document.getElementById("btn-clear-link-border").addEventListener("click", () => {
+        link[4] = "";
+        saveCurrentWorld();
+        renderInspector();
+      });
       document.getElementById("btn-remove-link").addEventListener("click", removeSelected);
       return;
     }
@@ -1227,6 +1452,7 @@ function renderInspector() {
     ${isImage ? "" : `<label class="color-control" for="node-color">Fundo do card
       <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
     </label>
+    ${colorPaletteMarkup("node-color")}
     <h4>Fonte</h4>
     <div class="font-controls">
       <select id="node-font-family" aria-label="Fonte do card">
@@ -1240,6 +1466,7 @@ function renderInspector() {
       <label class="color-control" for="node-font-color">Cor da fonte
         <input id="node-font-color" type="color" value="${nodeFontColor(node) || DEFAULT_FONT_COLOR}">
       </label>
+      ${colorPaletteMarkup("node-font-color")}
     </div>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
@@ -1287,7 +1514,10 @@ function renderInspector() {
       const card = worldCanvas.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
       if (card) card.style.backgroundColor = node.color;
     });
-    nodeColorInput.addEventListener("change", saveCurrentWorld);
+    nodeColorInput.addEventListener("change", () => {
+      rememberColor(node.color);
+      saveCurrentWorld();
+    });
   }
   const fontFamilySelect = document.getElementById("node-font-family");
   if (fontFamilySelect) {
@@ -1305,7 +1535,10 @@ function renderInspector() {
       node.fontColor = event.target.value;
       applyNodeFont(node);
     });
-    fontColorInput.addEventListener("change", saveCurrentWorld);
+    fontColorInput.addEventListener("change", () => {
+      rememberColor(node.fontColor);
+      saveCurrentWorld();
+    });
   }
   if (node.type === "list") {
     node.items = listItems;
@@ -1966,6 +2199,16 @@ inspectorResizer.addEventListener("dblclick", () => {
   setInspectorWidth(DEFAULT_INSPECTOR_WIDTH);
   if (currentWorld) drawWorldWires();
 });
+worldInspector.addEventListener("click", (event) => {
+  const swatch = event.target.closest(".palette-swatch");
+  if (!swatch) return;
+  const paletteEl = swatch.closest(".color-palette");
+  const input = paletteEl ? document.getElementById(paletteEl.dataset.paletteTarget) : null;
+  if (!input) return;
+  input.value = swatch.dataset.color;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+});
 
 document.getElementById("tab-login").addEventListener("click", () => setAuthMode("login"));
 document.getElementById("tab-signup").addEventListener("click", () => setAuthMode("signup"));
@@ -2030,6 +2273,24 @@ worldCanvas.addEventListener("pointerup", endCanvasPan);
 worldCanvas.addEventListener("pointercancel", endCanvasPan);
 worldCanvas.addEventListener("lostpointercapture", endCanvasPan);
 worldCanvas.addEventListener("click", handleCanvasClick);
+document.addEventListener("keydown", (event) => {
+  if (event.code !== "Space" || event.repeat) return;
+  if (!currentWorld || worldDetail.classList.contains("hidden")) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+  spacePanHeld = true;
+  worldCanvas.classList.add("is-space-pan");
+  event.preventDefault();
+});
+document.addEventListener("keyup", (event) => {
+  if (event.code !== "Space") return;
+  spacePanHeld = false;
+  worldCanvas.classList.remove("is-space-pan");
+});
+window.addEventListener("blur", () => {
+  spacePanHeld = false;
+  worldCanvas.classList.remove("is-space-pan");
+});
 canvasContent.addEventListener("dblclick", (event) => {
   const nodeEl = event.target.closest(".world-node");
   if (!nodeEl || !currentWorld) return;

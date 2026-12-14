@@ -50,6 +50,7 @@ def create(owner_id, data):
         "folders": data.get("folders", []) if isinstance(data.get("folders", []), list) else [],
         "nodes": data.get("nodes", []) if isinstance(data.get("nodes"), list) else [],
         "links": data.get("links", []) if isinstance(data.get("links"), list) else [],
+        "palette": data.get("palette", []) if isinstance(data.get("palette"), list) else [],
     }
     response = supabase.table("worlds").insert({
         "id": world["id"],
@@ -75,6 +76,7 @@ def update(owner_id, world_id, data):
         "folders": data.get("folders", world.get("folders", [])),
         "nodes": data.get("nodes", world.get("nodes", [])),
         "links": data.get("links", world.get("links", [])),
+        "palette": data.get("palette", world.get("palette", [])),
     }
     response = (
         supabase.table("worlds")

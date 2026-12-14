@@ -614,16 +614,33 @@ body.is-resizing-inspector {
 .canvas {
   overflow: hidden;
   position: relative;
-  cursor: grab;
+  cursor: default;
   background-color: var(--bg);
   background-image: radial-gradient(circle, #30384a 1px, transparent 1px);
   background-size: 24px 24px;
+}
+
+.canvas.is-space-pan {
+  cursor: grab;
+}
+
+.canvas.is-selecting {
+  cursor: crosshair;
 }
 
 .canvas.is-panning,
 .canvas.is-panning .world-node,
 .canvas.is-panning .world-wires path {
   cursor: grabbing;
+}
+
+.selection-box {
+  position: absolute;
+  z-index: 4;
+  border: 1px solid var(--primary);
+  border-radius: 2px;
+  background: rgba(110, 168, 254, .12);
+  pointer-events: none;
 }
 
 .canvas.is-dragover {
@@ -734,7 +751,6 @@ body.is-resizing-inspector {
 }
 
 .world-wires path.wire-selected {
-  stroke-width: 4;
   filter: drop-shadow(0 0 5px rgba(255, 255, 255, .55));
 }
 
@@ -1110,6 +1126,56 @@ body.is-resizing-inspector {
   border-radius: 8px;
   background: var(--panel-2);
   cursor: pointer;
+}
+
+.color-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 10px;
+}
+
+.palette-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 5px;
+  background: var(--swatch, #657087);
+  cursor: pointer;
+  transition: transform .1s ease, border-color .1s ease;
+}
+
+.palette-swatch:hover {
+  transform: scale(1.15);
+  border-color: rgba(255, 255, 255, .7);
+}
+
+.range-control {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.range-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--primary);
+}
+
+.range-row span {
+  min-width: 36px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 dialog {

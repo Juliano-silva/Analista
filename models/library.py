@@ -96,6 +96,31 @@ def read_file(owner_id, library_id, file_path):
     return match["name"], content
 
 
+def delete_file(owner_id, library_id, file_path):
+    library = get_library(owner_id, library_id)
+    if not library:
+        return None
+    files = library.get("files") if isinstance(library.get("files"), list) else []
+    match = next(
+        (item for item in files
+         if item.get("relative") == file_path or item.get("path") == file_path),
+        None,
+    )
+    if not match:
+        return None
+    try:
+        storage.remove([match["path"]])
+    except Exception:
+        pass
+    remaining = [item for item in files if item is not match]
+    if remaining:
+        library["files"] = remaining
+        supabase.table("libraries").update({"data": library}).eq("id", library_id).eq("owner_id", owner_id).execute()
+    else:
+        supabase.table("libraries").delete().eq("id", library_id).eq("owner_id", owner_id).execute()
+    return library_id
+
+
 class _DownloadedFile:
     def __init__(self, name, content):
         self.filename = name

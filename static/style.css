@@ -378,6 +378,16 @@ button {
   margin-left: auto;
 }
 
+.library-delete {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.library-delete:hover {
+  color: #ff8a8a;
+  border-color: #ff8a8a;
+}
+
 .library-world-chip {
   display: inline-flex;
   align-items: center;
@@ -518,6 +528,32 @@ button {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.file-dialog-body {
+  display: grid;
+  place-items: center;
+}
+
+.file-dialog-body .file-pdf-frame,
+.file-dialog-body .file-video-player {
+  justify-self: stretch;
+}
+
+.file-audio-player {
+  width: min(560px, 100%);
+}
+
+.file-video-player {
+  width: 100%;
+  max-height: 78vh;
+  border-radius: 8px;
+  background: black;
+}
+
+.library-kind-icon {
+  font-size: 22px;
+  line-height: 1;
 }
 
 .world-detail {

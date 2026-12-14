@@ -1,5 +1,8 @@
+import csv
 import functools
+import io
 import mimetypes
+import os
 import uuid
 
 from flask import (
@@ -10,6 +13,7 @@ from flask import (
     request,
     session,
 )
+from markupsafe import escape
 
 from models import library as library_table
 from models import users as users_table
@@ -17,6 +21,60 @@ from models import worlds as worlds_table
 
 app = Flask(__name__)
 app.secret_key = __import__("os").getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
+app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
+
+INLINE_MAX_BYTES = 50 * 1024 * 1024
+TEXT_PREVIEW_MAX_CHARS = 100000
+SPREADSHEET_EXTENSIONS = {".xlsx", ".xlsm", ".xls"}
+
+
+def file_extension(name):
+    return os.path.splitext(str(name or ""))[1].lower()
+
+
+def file_response(name, content, inline=False):
+    mime_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    headers = {}
+    if inline:
+        disposition = "inline" if mime_type.startswith(("image/", "audio/", "video/", "text/")) or mime_type == "application/pdf" else "attachment"
+        headers["Content-Disposition"] = f'{disposition}; filename="{escape(name)}"'
+    return Response(content, mimetype=mime_type, headers=headers)
+
+
+def spreadsheet_html(name, content):
+    try:
+        import openpyxl
+    except ImportError:
+        return None
+    try:
+        workbook = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        return None
+    sheets = []
+    for sheet in workbook.worksheets:
+        rows = []
+        for row in sheet.iter_rows(values_only=True):
+            cells = "".join(f"<td>{escape('' if value is None else value)}</td>" for value in row)
+            rows.append(f"<tr>{cells}</tr>")
+            if len(rows) >= 500:
+                rows.append('<tr><td colspan="99">[linhas restantes ocultas]</td></tr>')
+                break
+        sheets.append(
+            f'<h2>{escape(sheet.title)}</h2>'
+            f'<div class="sheet-scroll"><table>{"" .join(rows) or "<tr><td>Planilha vazia</td></tr>"}</table></div>'
+        )
+    workbook.close()
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>{escape(name)}</title>
+<style>
+body{{margin:0;padding:16px;font:13px/1.4 system-ui,sans-serif;background:#fff;color:#20262e}}
+h2{{font-size:15px;margin:18px 0 8px}}
+.sheet-scroll{{overflow:auto;border:1px solid #d8dee8;border-radius:8px}}
+table{{border-collapse:collapse;width:100%}}
+td,th{{border:1px solid #e2e7ef;padding:4px 8px;white-space:nowrap}}
+tr:nth-child(even) td{{background:#f6f8fb}}
+</style></head><body>{''.join(sheets)}</body></html>"""
+
 
 
 def current_user_id():
@@ -253,8 +311,7 @@ def shared_library_file(token, library_id, file_path):
     name, content = library_table.read_file(found["owner_id"], library_id, file_path)
     if content is None:
         return jsonify({"error": "Arquivo não encontrado."}), 404
-    mime_type = mimetypes.guess_type(name or file_path)[0] or "application/octet-stream"
-    return Response(content, mimetype=mime_type)
+    return file_response(name or file_path, content, inline=True)
 
 
 @app.route("/api/libraries", methods=["GET"])
@@ -311,8 +368,47 @@ def read_library_file(library_id, file_path):
     name, content = library_table.read_file(current_user_id(), library_id, file_path)
     if content is None:
         return jsonify({"error": "Arquivo não encontrado."}), 404
-    mime_type = mimetypes.guess_type(name or file_path)[0] or "application/octet-stream"
-    return Response(content, mimetype=mime_type)
+    return file_response(name or file_path, content, inline=True)
+
+
+@app.route("/api/libraries/<library_id>/files/<path:file_path>", methods=["DELETE"])
+@login_required
+def delete_library_file(library_id, file_path):
+    if library_table.delete_file(current_user_id(), library_id, file_path) is None:
+        return jsonify({"error": "Arquivo não encontrado."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/libraries/<library_id>/view/<path:file_path>")
+@login_required
+def view_library_file(library_id, file_path):
+    name, content = library_table.read_file(current_user_id(), library_id, file_path)
+    if content is None:
+        return jsonify({"error": "Arquivo não encontrado."}), 404
+    extension = file_extension(name or file_path)
+    if extension in SPREADSHEET_EXTENSIONS:
+        page = spreadsheet_html(name or file_path, content)
+        if page is None:
+            return jsonify({"error": "Não foi possível ler a planilha."}), 415
+        return Response(page, mimetype="text/html")
+    if extension == ".csv":
+        text = content.decode("utf-8", errors="replace")
+        rows = "".join(
+            f"<tr>{''.join(f'<td>{escape(cell)}</td>' for cell in row)}</tr>"
+            for row in csv.reader(io.StringIO(text))
+        )
+        return Response(
+            f'<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+            f'<style>body{{font:13px system-ui;padding:16px}}td,th{{border:1px solid #e2e7ef;padding:4px 8px}}</style>'
+            f'</head><body><table>{rows}</table></body></html>',
+            mimetype="text/html",
+        )
+    if extension in {".txt", ".md", ".json", ".log", ".xml", ".yaml", ".yml", ".ini", ".py", ".js", ".html", ".css"}:
+        text = content.decode("utf-8", errors="replace")
+        if len(text) > TEXT_PREVIEW_MAX_CHARS:
+            text = f"{text[:TEXT_PREVIEW_MAX_CHARS]}\n\n[arquivo truncado]"
+        return Response(text, mimetype="text/plain; charset=utf-8")
+    return file_response(name or file_path, content, inline=True)
 
 
 if __name__ == "__main__":

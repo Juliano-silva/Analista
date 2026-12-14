@@ -76,6 +76,9 @@
             <h2 id="detail-title"></h2>
           </div>
           <div class="detail-actions">
+            <button class="btn" id="btn-share-world" type="button" title="Compartilhar link do mundo">Compartilhar</button>
+            <button class="btn" id="btn-export-jpg" type="button" title="Exportar o mapa em JPG">Exportar JPG</button>
+            <button class="btn" id="btn-export-pdf" type="button" title="Exportar o mapa em PDF (via impressão)">Exportar PDF</button>
             <button class="btn btn-danger" id="btn-delete-world" type="button">Excluir</button>
           </div>
         </div>
@@ -162,6 +165,37 @@
       </form>
     </dialog>
 
+    <dialog id="share-dialog">
+      <form id="share-form">
+        <h2>Compartilhar mundo</h2>
+        <p class="share-hint">Qualquer pessoa com o link pode abrir este mundo, sem precisar criar conta.</p>
+        <fieldset class="share-modes">
+          <legend>Quem receber o link pode:</legend>
+          <label class="share-mode-option">
+            <input type="radio" name="share-mode" value="view" checked>
+            <span><strong>Somente visualizar</strong><small>Vê o mundo, mas não altera nada.</small></span>
+          </label>
+          <label class="share-mode-option">
+            <input type="radio" name="share-mode" value="edit">
+            <span><strong>Editar</strong><small>Pode mover cards, editar notas e listas.</small></span>
+          </label>
+        </fieldset>
+        <div class="share-link hidden" id="share-link-box">
+          <label for="share-link-input">Link para compartilhar</label>
+          <div class="share-link-row">
+            <input type="text" id="share-link-input" readonly>
+            <button class="btn" id="btn-copy-share-link" type="button">Copiar</button>
+          </div>
+        </div>
+        <div class="share-stats" id="share-stats"></div>
+        <div class="dialog-actions">
+          <button class="btn btn-danger hidden" id="btn-disable-share" type="button">Desativar</button>
+          <button class="btn btn-ghost" id="btn-close-share" type="button">Fechar</button>
+          <button class="btn btn-primary" id="btn-save-share" type="submit">Gerar link</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="shortcuts-dialog">
       <form method="dialog">
         <h2>Atalhos</h2>
@@ -175,6 +209,8 @@
           <p><span>Selecionar vários cards</span><span><kbd>Ctrl</kbd>/<kbd>Shift</kbd> + <kbd>clique</kbd></span></p>
           <p><span>Selecionar todos os cards</span><span><kbd>Ctrl</kbd> + <kbd>A</kbd></span></p>
           <p><span>Mover cards selecionados</span><span><kbd>Arrastar um card</kbd></span></p>
+          <p><span>Copiar card + conteúdo</span><span><kbd>Ctrl</kbd> + <kbd>C</kbd></span></p>
+          <p><span>Colar card copiado</span><span><kbd>Ctrl</kbd> + <kbd>V</kbd></span></p>
           <p><span>Editar nota</span><span><kbd>Duplo clique</kbd></span></p>
           <p><span>Redimensionar card</span><span><kbd>Ctrl</kbd> + <kbd>roda do mouse</kbd></span></p>
           <p><span>Mover card selecionado</span><span><kbd>Setas</kbd> (Shift acelera)</span></p>
@@ -199,6 +235,7 @@
   </div>
 
   <script>window.LIBRARIES = {{ libraries | tojson }}; window.AUTHENTICATED = {{ authenticated | tojson }};</script>
+  <script src="{{ url_for('static', filename='markdown.js') }}"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
   <script src="{{ url_for('static', filename='shortcuts.js') }}"></script>
 </body>

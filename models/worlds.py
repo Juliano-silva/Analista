@@ -1,11 +1,20 @@
+import secrets
 import uuid
+from datetime import datetime, timezone
 
 from models.supabase_client import supabase
+
+MAX_SHARE_HISTORY = 500
+EDIT_HISTORY_THROTTLE_SECONDS = 60
 
 
 def _normalize(row):
     data = row.get("data")
     return data if isinstance(data, dict) else None
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def list_all(owner_id):
@@ -86,3 +95,96 @@ def delete(owner_id, world_id):
         .execute()
     )
     return bool(response.data)
+
+
+def _save(owner_id, world_id, world):
+    response = (
+        supabase.table("worlds")
+        .update({"data": world})
+        .eq("id", world_id)
+        .eq("owner_id", owner_id)
+        .execute()
+    )
+    return bool(response.data)
+
+
+def find_by_share_token(token):
+    if not token:
+        return None
+    response = (
+        supabase.table("worlds")
+        .select("owner_id,data")
+        .contains("data", {"share": {"token": token}})
+        .execute()
+    )
+    for row in response.data or []:
+        world = _normalize(row)
+        share = world.get("share") if world else None
+        if isinstance(share, dict) and share.get("token") == token:
+            return {"owner_id": row.get("owner_id"), "world": world}
+    return None
+
+
+def share_summary(share):
+    share = share if isinstance(share, dict) else {}
+    visits = share.get("visits") if isinstance(share.get("visits"), list) else []
+    people = len({visit.get("visitor") for visit in visits if visit.get("visitor")})
+    return {
+        "share": {
+            "token": share.get("token"),
+            "mode": share.get("mode", "view"),
+            "created_at": share.get("created_at"),
+        } if share.get("token") else None,
+        "people": people,
+        "visits": visits,
+    }
+
+
+def update_share(owner_id, world_id, mode=None, regenerate=False):
+    world = get(owner_id, world_id)
+    if not world:
+        return None
+    share = world.get("share") if isinstance(world.get("share"), dict) else {}
+    if regenerate or not share.get("token"):
+        share["token"] = secrets.token_urlsafe(9)
+        share["created_at"] = _now()
+        share["visits"] = share.get("visits") if isinstance(share.get("visits"), list) else []
+    if mode in ("view", "edit"):
+        share["mode"] = mode
+    share.setdefault("mode", "view")
+    world["share"] = share
+    if not _save(owner_id, world_id, world):
+        return None
+    return share
+
+
+def clear_share(owner_id, world_id):
+    world = get(owner_id, world_id)
+    if not world:
+        return False
+    world.pop("share", None)
+    return _save(owner_id, world_id, world)
+
+
+def record_share_visit(token, visitor, action="view"):
+    found = find_by_share_token(token)
+    if not found:
+        return None
+    world = found["world"]
+    share = world.get("share") if isinstance(world.get("share"), dict) else {}
+    visits = share.get("visits") if isinstance(share.get("visits"), list) else []
+    if action == "edit":
+        recent = next((visit for visit in reversed(visits) if visit.get("visitor") == visitor), None)
+        if recent and recent.get("action") == "edit":
+            try:
+                last = datetime.fromisoformat(recent.get("at"))
+                age = (datetime.now(timezone.utc) - last).total_seconds()
+                if age < EDIT_HISTORY_THROTTLE_SECONDS:
+                    return share
+            except (TypeError, ValueError):
+                pass
+    visits.append({"at": _now(), "visitor": visitor, "action": action})
+    share["visits"] = visits[-MAX_SHARE_HISTORY:]
+    world["share"] = share
+    _save(found["owner_id"], world.get("id"), world)
+    return share

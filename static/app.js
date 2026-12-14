@@ -19,6 +19,7 @@ const authForm = document.getElementById("auth-form");
 const authStatus = document.getElementById("auth-status");
 const authSubmit = document.getElementById("auth-submit");
 const fileDialog = document.getElementById("file-dialog");
+const shareDialog = document.getElementById("share-dialog");
 const buttonDownloadFile = document.getElementById("btn-download-file");
 const promptDialog = document.getElementById("prompt-dialog");
 const promptForm = document.getElementById("prompt-form");
@@ -54,6 +55,7 @@ let activeCanvasPan = null;
 let canvasPanMoved = false;
 let nodeResizeSaveTimer = null;
 let nodeNudgeSaveTimer = null;
+let cardInteractionActive = false;
 const DEFAULT_LINK_COLOR = "#657087";
 const DEFAULT_NODE_COLOR = "#171d2a";
 const MIN_CANVAS_ZOOM = 0.5;
@@ -63,6 +65,21 @@ const DEFAULT_INSPECTOR_WIDTH = 280;
 const MIN_INSPECTOR_WIDTH = 220;
 const MAX_INSPECTOR_WIDTH = 720;
 const INSPECTOR_WIDTH_STORAGE = "mundinhos.inspectorWidth";
+const VIEWPORT_STORAGE_PREFIX = "mundinhos.viewport.";
+const DEFAULT_FONT_SIZE = 12;
+const MIN_FONT_SIZE = 8;
+const MAX_FONT_SIZE = 48;
+const FONT_FAMILIES = [
+  { label: "Padrão", value: "" },
+  { label: "Sans-serif", value: 'Inter, "Segoe UI", sans-serif' },
+  { label: "Serifada", value: "Georgia, 'Times New Roman', serif" },
+  { label: "Monoespaçada", value: '"Cascadia Code", Consolas, monospace' },
+  { label: "Manuscrita", value: '"Comic Sans MS", "Segoe Print", cursive' },
+];
+let viewportSaveTimer = null;
+let nodeClipboard = [];
+let copiedNodeText = "";
+let shareInfo = null;
 
 function linkKey(aId, bId) {
   return [aId, bId].sort().join("|");
@@ -80,6 +97,44 @@ function updateCanvasTransform() {
   canvasContent.style.transform = `translate(${canvasPanX}px, ${canvasPanY}px) scale(${canvasZoom})`;
   worldCanvas.style.backgroundPosition = `${canvasPanX}px ${canvasPanY}px`;
   worldCanvas.style.backgroundSize = `${CANVAS_DOT_SIZE * canvasZoom}px ${CANVAS_DOT_SIZE * canvasZoom}px`;
+  scheduleViewportSave();
+}
+
+function viewportStorageKey() {
+  return `${VIEWPORT_STORAGE_PREFIX}${currentWorld.id}`;
+}
+
+function saveViewportNow() {
+  if (!currentWorld) return;
+  localStorage.setItem(viewportStorageKey(), JSON.stringify({
+    x: Math.round(canvasPanX),
+    y: Math.round(canvasPanY),
+    zoom: canvasZoom,
+  }));
+}
+
+function scheduleViewportSave() {
+  if (!currentWorld) return;
+  clearTimeout(viewportSaveTimer);
+  viewportSaveTimer = setTimeout(saveViewportNow, 300);
+}
+
+function restoreViewport() {
+  canvasPanX = 0;
+  canvasPanY = 0;
+  let zoom = 1;
+  try {
+    const saved = JSON.parse(localStorage.getItem(viewportStorageKey()) || "null");
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      canvasPanX = saved.x;
+      canvasPanY = saved.y;
+      if (Number.isFinite(saved.zoom)) zoom = saved.zoom;
+    }
+  } catch (error) {
+    // posição salva inválida: volta ao início
+  }
+  setCanvasZoom(zoom);
+  updateCanvasTransform();
 }
 
 function startCanvasPan(event) {
@@ -164,22 +219,6 @@ function handleCanvasClick(event) {
   updateSelectionUI();
 }
 
-function escapeHtml(value) {
-  const span = document.createElement("span");
-  span.textContent = String(value ?? "");
-  return span.innerHTML;
-}
-
-const MARKDOWN_INLINE_TAGS = "b|strong|i|em|u|s|del|code|mark|small|sub|sup|br";
-const MARKDOWN_BLOCK_TAGS = "p|h1|h2|h3|h4|h5|h6|ul|ol|li|blockquote|pre|hr|span|div|a";
-const ALLOWED_HTML_TAGS = new RegExp(`^(?:${MARKDOWN_INLINE_TAGS}|${MARKDOWN_BLOCK_TAGS})$`, "i");
-const BLOCK_TAG_PATTERN = /<(?:p|h[1-6]|ul|ol|li|blockquote|pre|hr|span|div)\b[^>]*>/i;
-const HTML_TOKEN_PATTERN = /(<\/?[a-z][^>]*>)/gi;
-
-function escapeAttribute(value) {
-  return escapeHtml(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
 function isImageIcon(value) {
   return /^data:image\//i.test(value || "");
 }
@@ -211,82 +250,6 @@ function iconFromImageFile(file, size = 128) {
     };
     image.src = url;
   });
-}
-
-function sanitizeHtmlTag(match) {
-  const nameMatch = match.match(/^<\/?\s*([a-z0-9]+)/i);
-  if (!nameMatch) return "";
-  const tag = nameMatch[1].toLowerCase();
-  if (!ALLOWED_HTML_TAGS.test(tag)) return "";
-  if (/^<\//.test(match)) return `</${tag}>`;
-  if (tag === "br" || tag === "hr") return `<${tag}>`;
-  if (tag === "a") {
-    const hrefMatch = match.match(/href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const href = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "") : "";
-    if (/^https?:\/\//i.test(href)) {
-      return `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer">`;
-    }
-    return "<a>";
-  }
-  return `<${tag}>`;
-}
-
-function markdownText(source) {
-  let text = escapeHtml(source);
-  text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
-  text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  text = text.replace(/__([^_]+)__/g, "<strong>$1</strong>");
-  text = text.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-  text = text.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
-  text = text.replace(/(^|[^_])_([^_\s][^_]*)_/g, "$1<em>$2</em>");
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  return text;
-}
-
-function inlineMarkdown(source) {
-  return String(source)
-    .split(HTML_TOKEN_PATTERN)
-    .map((part) => (/^<\/?[a-z][^>]*>$/i.test(part) ? sanitizeHtmlTag(part) : markdownText(part)))
-    .join("");
-}
-
-function renderMarkdown(source) {
-  const text = String(source || "");
-  if (!text.trim()) return "";
-  const lines = text.split(/\r?\n/);
-  const out = [];
-  let inList = false;
-  const closeList = () => {
-    if (inList) {
-      out.push("</ul>");
-      inList = false;
-    }
-  };
-  for (const line of lines) {
-    const heading = line.match(/^(#{1,3})\s+(.*)$/);
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-    if (heading) {
-      closeList();
-      const level = Math.min(5, heading[1].length + 2);
-      out.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
-    } else if (bullet) {
-      if (!inList) {
-        out.push("<ul>");
-        inList = true;
-      }
-      out.push(`<li>${inlineMarkdown(bullet[1])}</li>`);
-    } else if (!line.trim()) {
-      closeList();
-    } else if (BLOCK_TAG_PATTERN.test(line)) {
-      closeList();
-      out.push(inlineMarkdown(line));
-    } else {
-      closeList();
-      out.push(`<p>${inlineMarkdown(line)}</p>`);
-    }
-  }
-  closeList();
-  return out.join("");
 }
 
 function insertTextAtCaret(text) {
@@ -386,6 +349,7 @@ async function logout() {
 }
 
 function showView(view) {
+  if (view !== "detail") saveViewportNow();
   worldsView.classList.toggle("hidden", view !== "worlds");
   libraryView.classList.toggle("hidden", view !== "library");
   worldDetail.classList.toggle("hidden", view !== "detail");
@@ -584,7 +548,7 @@ function clipboardImageFiles(event) {
 function handleCanvasPaste(event) {
   if (!currentWorld || worldDetail.classList.contains("hidden")) return;
   if (document.querySelector("dialog[open]")) return;
-  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
   const files = clipboardImageFiles(event);
   if (files.length) {
     event.preventDefault();
@@ -592,6 +556,13 @@ function handleCanvasPaste(event) {
     return;
   }
   const text = String(event.clipboardData?.getData("text/plain") || "").trim();
+  const normalizedText = text.replace(/\r\n/g, "\n");
+  const normalizedCopy = copiedNodeText.trim().replace(/\r\n/g, "\n");
+  if (nodeClipboard.length && (!text || normalizedText === normalizedCopy)) {
+    event.preventDefault();
+    pasteNodes();
+    return;
+  }
   if (/^https?:\/\/\S+$/i.test(text)) {
     event.preventDefault();
     importImageFromUrl(text);
@@ -746,10 +717,12 @@ function openWorld(id) {
   showView("detail");
   restoreInspectorWidth();
   renderWorldCanvas();
+  restoreViewport();
 }
 
 function beginEditNodeName(node, element) {
   if (element.isContentEditable) return;
+  cardInteractionActive = true;
   element.innerHTML = "";
   element.textContent = node.name;
   element.contentEditable = "true";
@@ -763,6 +736,7 @@ function beginEditNodeName(node, element) {
   let cancelled = false;
   const finish = () => {
     element.contentEditable = "false";
+    cardInteractionActive = false;
     const text = element.innerText.replace(/\n$/, "");
     if (cancelled) {
       renderWorldCanvas();
@@ -829,6 +803,19 @@ function clampNodeHeight(value) {
   return Math.min(MAX_NODE_HEIGHT, Math.max(MIN_NODE_HEIGHT, height));
 }
 
+function clampFontSize(value) {
+  const size = Number(value) || DEFAULT_FONT_SIZE;
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(size)));
+}
+
+function nodeFontSize(node) {
+  return clampFontSize(node.fontSize);
+}
+
+function nodeFontFamily(node) {
+  return FONT_FAMILIES.some((family) => family.value === node.fontFamily) ? node.fontFamily : "";
+}
+
 function nodeImage(node) {
   if (node.type !== "file" || !IMAGE_PATTERN.test(node.name || "")) return null;
   const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
@@ -867,6 +854,10 @@ function renderWorldCanvas() {
     el.classList.toggle("is-connecting", connectionMode);
     el.classList.toggle("has-image", Boolean(imageUrl));
     el.classList.toggle("is-list", node.type === "list");
+    if (!imageUrl) {
+      el.style.setProperty("--node-font-size", `${nodeFontSize(node)}px`);
+      if (nodeFontFamily(node)) el.style.setProperty("--node-font-family", nodeFontFamily(node));
+    }
     if (!imageUrl) {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
     }
@@ -1116,7 +1107,18 @@ function renderInspector() {
     <h3 contenteditable="true" id="inspector-name">${escapeHtml(node.name)}</h3>
     ${isImage ? "" : `<label class="color-control" for="node-color">Fundo do card
       <input id="node-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR}">
-    </label>`}
+    </label>
+    <h4>Fonte</h4>
+    <div class="font-controls">
+      <select id="node-font-family" aria-label="Fonte do card">
+        ${FONT_FAMILIES.map((family) => `<option value="${escapeAttribute(family.value)}"${nodeFontFamily(node) === family.value ? " selected" : ""}>${escapeHtml(family.label)}</option>`).join("")}
+      </select>
+      <div class="node-size-controls">
+        <button class="btn btn-small" id="btn-font-smaller" type="button" aria-label="Diminuir fonte">−</button>
+        <span id="font-size-level">${nodeFontSize(node)}px</span>
+        <button class="btn btn-small" id="btn-font-bigger" type="button" aria-label="Aumentar fonte">+</button>
+      </div>
+    </div>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
     <h4>Tamanho</h4>
@@ -1144,6 +1146,7 @@ function renderInspector() {
     <h4>Conexões (${connections.length})</h4>
     ${connections.map((item) => `<div class="inspector-row">${nodeIcon(item)} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
     <div class="inspector-actions">
+      <button class="btn" id="btn-copy-node" type="button" title="Duplica o card e copia o conteúdo para a área de transferência">Copiar card</button>
       <button class="btn" id="btn-connect-node" type="button">Conectar a outro ponto</button>
       <button class="btn btn-danger" id="btn-remove-node" type="button">Remover ponto</button>
     </div>`;
@@ -1165,6 +1168,16 @@ function renderInspector() {
     });
     nodeColorInput.addEventListener("change", saveCurrentWorld);
   }
+  const fontFamilySelect = document.getElementById("node-font-family");
+  if (fontFamilySelect) {
+    fontFamilySelect.addEventListener("change", (event) => {
+      node.fontFamily = event.target.value;
+      applyNodeFont(node);
+      saveCurrentWorld();
+    });
+  }
+  document.getElementById("btn-font-smaller")?.addEventListener("click", () => changeNodeFontSize(node, -1));
+  document.getElementById("btn-font-bigger")?.addEventListener("click", () => changeNodeFontSize(node, 1));
   if (node.type === "list") {
     node.items = listItems;
     worldInspector.querySelectorAll("[data-list-toggle]").forEach((checkbox) => {
@@ -1196,6 +1209,7 @@ function renderInspector() {
     openNodeFileButton.addEventListener("click", () => openNodeFile(node));
   }
   document.getElementById("btn-connect-node").addEventListener("click", () => startConnectionAt(node.id));
+  document.getElementById("btn-copy-node").addEventListener("click", () => copySelectedNodes({ duplicate: true }));
   const smallerButton = document.getElementById("btn-node-smaller");
   if (smallerButton) smallerButton.addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
   const biggerButton = document.getElementById("btn-node-bigger");
@@ -1209,6 +1223,7 @@ function startDrag(event) {
   const id = el.dataset.id;
   const node = currentWorld.nodes.find((item) => item.id === id);
   if (!node) return;
+  cardInteractionActive = true;
   const additive = event.ctrlKey || event.metaKey || event.shiftKey;
   if (!selectedNodeIds.has(id) && !additive) {
     selectedNodeIds = new Set([id]);
@@ -1243,6 +1258,8 @@ function startDrag(event) {
   const up = () => {
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+    cardInteractionActive = false;
     if (moved) {
       nodeDragMoved = true;
       setTimeout(() => { nodeDragMoved = false; }, 0);
@@ -1251,12 +1268,14 @@ function startDrag(event) {
   };
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
 }
 
 function startNodeResize(event, node, el) {
   if (event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
+  cardInteractionActive = true;
   const startX = event.clientX;
   const startY = event.clientY;
   const startWidth = nodeWidth(node);
@@ -1274,10 +1293,13 @@ function startNodeResize(event, node, el) {
   const up = () => {
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+    cardInteractionActive = false;
     saveCurrentWorld();
   };
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
 }
 
 function resizeNode(node, delta) {
@@ -1289,6 +1311,68 @@ function resizeNode(node, delta) {
   drawWorldWires();
   clearTimeout(nodeResizeSaveTimer);
   nodeResizeSaveTimer = setTimeout(saveCurrentWorld, 400);
+}
+
+function applyNodeFont(node) {
+  const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+  if (!card) return;
+  card.style.setProperty("--node-font-size", `${nodeFontSize(node)}px`);
+  card.style.setProperty("--node-font-family", nodeFontFamily(node) || "inherit");
+  const level = document.getElementById("font-size-level");
+  if (level && selectedNodeId === node.id) level.textContent = `${nodeFontSize(node)}px`;
+}
+
+function changeNodeFontSize(node, delta) {
+  node.fontSize = clampFontSize(nodeFontSize(node) + delta);
+  applyNodeFont(node);
+  clearTimeout(nodeResizeSaveTimer);
+  nodeResizeSaveTimer = setTimeout(saveCurrentWorld, 400);
+}
+
+function selectedNodes() {
+  const ids = selectedNodeIds.size ? selectedNodeIds : new Set([selectedNodeId].filter(Boolean));
+  return (currentWorld?.nodes || []).filter((node) => ids.has(node.id));
+}
+
+function nodesTextContent(nodes) {
+  return nodes.map((node) => {
+    if (node.type === "list") {
+      return [node.name, ...(node.items || []).map((item) => `${item.done ? "[x]" : "[ ]"} ${item.text}`)].join("\n");
+    }
+    return node.name || "";
+  }).filter(Boolean).join("\n\n");
+}
+
+function copySelectedNodes({ duplicate = false } = {}) {
+  const nodes = selectedNodes();
+  if (!nodes.length) return false;
+  nodeClipboard = nodes.map((node) => JSON.parse(JSON.stringify(node)));
+  copiedNodeText = nodesTextContent(nodeClipboard);
+  if (copiedNodeText && navigator.clipboard) {
+    navigator.clipboard.writeText(copiedNodeText).catch(() => {});
+  }
+  if (duplicate) pasteNodes();
+  return true;
+}
+
+function pasteNodes() {
+  if (!currentWorld || !nodeClipboard.length) return false;
+  const created = nodeClipboard.map((copied) => {
+    const node = { ...JSON.parse(JSON.stringify(copied)), id: crypto.randomUUID() };
+    node.x = (Number(copied.x) || 0) + 28;
+    node.y = (Number(copied.y) || 0) + 28;
+    currentWorld.nodes.push(node);
+    return node;
+  });
+  for (const copied of nodeClipboard) {
+    copied.x = (Number(copied.x) || 0) + 28;
+    copied.y = (Number(copied.y) || 0) + 28;
+  }
+  selectedNodeIds = new Set(created.map((node) => node.id));
+  selectedNodeId = created[0].id;
+  saveCurrentWorld();
+  renderWorldCanvas();
+  return true;
 }
 
 function nudgeSelectedNode(deltaX, deltaY) {
@@ -1416,6 +1500,337 @@ function startInspectorResize(event) {
   inspectorResizer.addEventListener("pointercancel", up);
 }
 
+function shareUrl(token) {
+  return `${window.location.origin}/s/${token}`;
+}
+
+function formatShareDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function renderShareDialog(info) {
+  const share = info?.share || null;
+  const mode = share?.mode || "view";
+  document.querySelectorAll('input[name="share-mode"]').forEach((radio) => {
+    radio.checked = radio.value === mode;
+  });
+  const linkBox = document.getElementById("share-link-box");
+  const disableButton = document.getElementById("btn-disable-share");
+  const saveButton = document.getElementById("btn-save-share");
+  if (share?.token) {
+    linkBox.classList.remove("hidden");
+    document.getElementById("share-link-input").value = shareUrl(share.token);
+    disableButton.classList.remove("hidden");
+    saveButton.textContent = "Atualizar link";
+  } else {
+    linkBox.classList.add("hidden");
+    disableButton.classList.add("hidden");
+    saveButton.textContent = "Gerar link";
+  }
+  const stats = document.getElementById("share-stats");
+  if (!share?.token) {
+    stats.innerHTML = '<div class="inspector-empty">Gere um link para acompanhar quem entrou.</div>';
+    return;
+  }
+  const visits = Array.isArray(info.visits) ? info.visits : [];
+  const people = Number(info.people) || 0;
+  stats.innerHTML = `
+    <div class="share-stats-summary">
+      <span><strong>${people}</strong> ${people === 1 ? "pessoa entrou" : "pessoas entraram"}</span>
+      <span><strong>${visits.length}</strong> ${visits.length === 1 ? "acesso" : "acessos"}</span>
+    </div>
+    <h4>Histórico</h4>
+    <div class="share-history">
+      ${visits.length
+        ? visits.slice().reverse().map((visit) => `
+          <div class="share-history-row">
+            <span class="share-history-action ${visit.action === "edit" ? "is-edit" : ""}">${visit.action === "edit" ? "Editou" : "Visualizou"}</span>
+            <span>${escapeHtml(formatShareDate(visit.at))}</span>
+          </div>`).join("")
+        : '<div class="inspector-empty">Ninguém acessou ainda.</div>'}
+    </div>`;
+}
+
+async function openShareDialog() {
+  if (!currentWorld) return;
+  renderShareDialog(null);
+  shareDialog.showModal();
+  const response = await fetch(`/api/worlds/${currentWorld.id}/share`);
+  if (!response.ok) {
+    document.getElementById("share-stats").innerHTML = '<div class="inspector-empty">Não foi possível carregar os dados do compartilhamento.</div>';
+    return;
+  }
+  shareInfo = await response.json();
+  renderShareDialog(shareInfo);
+}
+
+async function saveShare(event) {
+  event.preventDefault();
+  if (!currentWorld) return;
+  const mode = document.querySelector('input[name="share-mode"]:checked')?.value || "view";
+  const button = document.getElementById("btn-save-share");
+  button.disabled = true;
+  try {
+    const response = await fetch(`/api/worlds/${currentWorld.id}/share`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+    if (response.ok) {
+      shareInfo = await response.json();
+      renderShareDialog(shareInfo);
+      if (currentWorld && shareInfo.share) currentWorld.share = shareInfo.share;
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function copyShareLink() {
+  const input = document.getElementById("share-link-input");
+  if (!input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (error) {
+    input.select();
+    document.execCommand("copy");
+  }
+  const button = document.getElementById("btn-copy-share-link");
+  button.textContent = "Copiado!";
+  setTimeout(() => { button.textContent = "Copiar"; }, 1500);
+}
+
+async function disableShare() {
+  if (!currentWorld) return;
+  const confirmed = await askUser({
+    title: "Desativar compartilhamento",
+    message: "O link deixará de funcionar para outras pessoas. Desativar?",
+    withInput: false,
+    confirmText: "Desativar",
+  });
+  if (!confirmed) return;
+  await fetch(`/api/worlds/${currentWorld.id}/share`, { method: "DELETE" });
+  if (currentWorld) delete currentWorld.share;
+  renderShareDialog(null);
+}
+
+function worldBounds(padding = 48) {
+  const nodeEls = Array.from(canvasContent.querySelectorAll(".world-node"));
+  if (!nodeEls.length) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const nodeEl of nodeEls) {
+    minX = Math.min(minX, nodeEl.offsetLeft);
+    minY = Math.min(minY, nodeEl.offsetTop);
+    maxX = Math.max(maxX, nodeEl.offsetLeft + nodeEl.offsetWidth);
+    maxY = Math.max(maxY, nodeEl.offsetTop + nodeEl.offsetHeight);
+  }
+  return {
+    minX: minX - padding,
+    minY: minY - padding,
+    width: Math.max(1, maxX - minX + padding * 2),
+    height: Math.max(1, maxY - minY + padding * 2),
+  };
+}
+
+function collectStyleText() {
+  const chunks = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules = null;
+    try {
+      rules = sheet.cssRules;
+    } catch (error) {
+      continue;
+    }
+    for (const rule of Array.from(rules || [])) chunks.push(rule.cssText);
+  }
+  return chunks.join("\n");
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("não foi possível gerar a imagem"));
+    image.src = src;
+  });
+}
+
+function fetchAsDataUrl(url) {
+  return fetch(url)
+    .then((response) => {
+      if (!response.ok) throw new Error("falha ao carregar imagem");
+      return response.blob();
+    })
+    .then((blob) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }));
+}
+
+async function inlineImages(root) {
+  const cache = new Map();
+  await Promise.all(Array.from(root.querySelectorAll("img")).map(async (img) => {
+    const src = img.getAttribute("src") || "";
+    if (!src || src.startsWith("data:")) return;
+    try {
+      if (!cache.has(src)) cache.set(src, fetchAsDataUrl(src));
+      img.setAttribute("src", await cache.get(src));
+    } catch (error) {
+      img.remove();
+    }
+  }));
+}
+
+async function renderWorldImageBlob() {
+  if (!currentWorld) return null;
+  const bounds = worldBounds();
+  if (!bounds) {
+    await askUser({ title: "Nada para exportar", message: "Adicione cards ao mundo antes de exportar.", withInput: false, confirmText: "OK" });
+    return null;
+  }
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "export-stage";
+  const bodyStyle = getComputedStyle(document.body);
+  Object.assign(wrapper.style, {
+    position: "relative",
+    width: `${bounds.width}px`,
+    height: `${bounds.height}px`,
+    overflow: "hidden",
+    color: bodyStyle.color,
+    fontFamily: bodyStyle.fontFamily,
+    backgroundColor: "#0b0d12",
+    backgroundImage: "radial-gradient(circle, #30384a 1px, transparent 1px)",
+    backgroundSize: `${CANVAS_DOT_SIZE}px ${CANVAS_DOT_SIZE}px`,
+  });
+
+  const wiresSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  wiresSvg.setAttribute("width", String(bounds.width));
+  wiresSvg.setAttribute("height", String(bounds.height));
+  wiresSvg.setAttribute("viewBox", `0 0 ${bounds.width} ${bounds.height}`);
+  wiresSvg.style.position = "absolute";
+  wiresSvg.style.inset = "0";
+  wiresSvg.style.zIndex = "1";
+  const wiresGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  wiresGroup.setAttribute("transform", `translate(${-bounds.minX}, ${-bounds.minY})`);
+  worldWires.querySelectorAll("path").forEach((path) => {
+    const clone = path.cloneNode(true);
+    clone.style.stroke = path.style.stroke || getComputedStyle(path).stroke;
+    clone.style.pointerEvents = "none";
+    wiresGroup.appendChild(clone);
+  });
+  wiresSvg.appendChild(wiresGroup);
+  wrapper.appendChild(wiresSvg);
+
+  for (const nodeEl of Array.from(canvasContent.querySelectorAll(".world-node"))) {
+    const clone = nodeEl.cloneNode(true);
+    clone.classList.remove("selected", "linking", "connection-target", "is-connecting");
+    clone.style.left = `${nodeEl.offsetLeft - bounds.minX}px`;
+    clone.style.top = `${nodeEl.offsetTop - bounds.minY}px`;
+    clone.style.zIndex = "2";
+    clone.querySelectorAll(".node-resize").forEach((handle) => handle.remove());
+    wrapper.appendChild(clone);
+  }
+  wrapper.querySelectorAll("[contenteditable]").forEach((el) => el.setAttribute("contenteditable", "false"));
+  await inlineImages(wrapper);
+
+  const style = document.createElement("style");
+  style.textContent = `${collectStyleText()}
+    .world-node { cursor: default !important; }
+    .world-node-name.editable { overflow: visible !important; }
+    .node-resize { display: none !important; }`;
+  wrapper.appendChild(style);
+
+  const xml = new XMLSerializer().serializeToString(wrapper);
+  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${bounds.width}" height="${bounds.height}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
+  const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`);
+
+  const scale = Math.min(2, Math.max(0.5, 8192 / Math.max(bounds.width, bounds.height)));
+  const exportCanvas = document.createElement("canvas");
+  exportCanvas.width = Math.round(bounds.width * scale);
+  exportCanvas.height = Math.round(bounds.height * scale);
+  const context = exportCanvas.getContext("2d");
+  context.fillStyle = "#0b0d12";
+  context.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+  context.scale(scale, scale);
+  context.drawImage(image, 0, 0, bounds.width, bounds.height);
+  return new Promise((resolve) => exportCanvas.toBlob(resolve, "image/jpeg", 0.92));
+}
+
+function worldFileName() {
+  const base = String(currentWorld?.name || "mini-mundo").trim().toLowerCase();
+  return base
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "mini-mundo";
+}
+
+async function exportWorldJpg() {
+  const blob = await renderWorldImageBlob();
+  if (!blob) return;
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${worldFileName()}.jpg`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+async function exportWorldPdf() {
+  const blob = await renderWorldImageBlob();
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  const title = currentWorld?.name || "Mini Mundo";
+  printWindow.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+    <style>
+      @page { size: A4 landscape; margin: 10mm; }
+      html, body { margin: 0; height: 100%; }
+      body { display: grid; place-items: center; background: #0b0d12; }
+      img { max-width: 100%; max-height: 100vh; object-fit: contain; }
+    </style></head>
+    <body><img src="${url}" alt="${escapeAttribute(title)}"></body></html>`);
+  printWindow.document.close();
+  const image = printWindow.document.querySelector("img");
+  const triggerPrint = () => {
+    printWindow.focus();
+    printWindow.print();
+  };
+  if (image?.complete) {
+    triggerPrint();
+  } else if (image) {
+    image.addEventListener("load", triggerPrint, { once: true });
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function runExport(button, task) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Exportando…";
+  try {
+    await task();
+  } catch (error) {
+    await askUser({ title: "Não foi possível exportar", message: "Tente novamente.", withInput: false, confirmText: "OK" });
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 inspectorResizer.addEventListener("pointerdown", startInspectorResize);
 inspectorResizer.addEventListener("dblclick", () => {
   setInspectorWidth(DEFAULT_INSPECTOR_WIDTH);
@@ -1459,6 +1874,13 @@ document.getElementById("btn-cancel-world").addEventListener("click", () => {
 });
 document.getElementById("world-form").addEventListener("submit", createWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
+document.getElementById("btn-share-world").addEventListener("click", openShareDialog);
+document.getElementById("share-form").addEventListener("submit", saveShare);
+document.getElementById("btn-copy-share-link").addEventListener("click", copyShareLink);
+document.getElementById("btn-disable-share").addEventListener("click", disableShare);
+document.getElementById("btn-close-share").addEventListener("click", () => shareDialog.close());
+document.getElementById("btn-export-jpg").addEventListener("click", (event) => runExport(event.currentTarget, exportWorldJpg));
+document.getElementById("btn-export-pdf").addEventListener("click", (event) => runExport(event.currentTarget, exportWorldPdf));
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
 buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
 document.getElementById("btn-add-note").addEventListener("click", addNoteFromPrompt);
@@ -1502,6 +1924,7 @@ worldCanvas.addEventListener("drop", handleCanvasDrop);
 window.AppShortcuts = {
   isDetailVisible: () => !worldDetail.classList.contains("hidden"),
   isWorldsVisible: () => !worldsView.classList.contains("hidden"),
+  isCardInteractionActive: () => cardInteractionActive,
   saveCurrentWorld: () => currentWorld && saveCurrentWorld(),
   hasSelectionState: () => Boolean(connectionMode || linkingFrom || selectedNodeId || selectedNodeIds.size || selectedLinkKey),
   clearSelection: () => {
@@ -1532,6 +1955,8 @@ window.AppShortcuts = {
   zoomBy: (direction) => setCanvasZoom(canvasZoom + direction * CANVAS_ZOOM_STEP),
   resetZoom: () => setCanvasZoom(1),
   nudgeSelectedNode: (dx, dy) => nudgeSelectedNode(dx, dy),
+  copySelectedNodes: (options) => copySelectedNodes(options),
+  pasteNodes: () => pasteNodes(),
   openWorldDialog: () => worldDialog.showModal(),
 };
 

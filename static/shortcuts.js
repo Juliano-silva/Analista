@@ -1,5 +1,6 @@
 function isTypingTarget(target) {
-  return target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']"));
 }
 
 const shortcuts = window.AppShortcuts;
@@ -7,6 +8,7 @@ const shortcuts = window.AppShortcuts;
 document.addEventListener("keydown", (event) => {
   if (!shortcuts) return;
   if (isTypingTarget(event.target)) return;
+  if (shortcuts.isCardInteractionActive()) return;
   if (document.querySelector("dialog[open]")) return;
   if (document.getElementById("app").classList.contains("hidden")) return;
 
@@ -25,6 +27,14 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     shortcuts.selectAllNodes();
     return;
+  }
+
+  if ((event.ctrlKey || event.metaKey) && lower === "c" && detailVisible) {
+    const selectionText = String(window.getSelection?.() || "").trim();
+    if (!selectionText && shortcuts.copySelectedNodes()) {
+      event.preventDefault();
+      return;
+    }
   }
 
   if (key === "Escape") {

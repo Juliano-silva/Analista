@@ -1,5 +1,6 @@
 import functools
 import mimetypes
+import uuid
 
 from flask import (
     Flask,
@@ -138,6 +139,122 @@ def delete_world(world_id):
     if not worlds_table.delete(current_user_id(), world_id):
         return jsonify({"error": "Mundo não encontrado."}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/worlds/<world_id>/share", methods=["GET"])
+@login_required
+def get_world_share(world_id):
+    world = worlds_table.get(current_user_id(), world_id)
+    if not world:
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    return jsonify(worlds_table.share_summary(world.get("share")))
+
+
+@app.route("/api/worlds/<world_id>/share", methods=["POST"])
+@login_required
+def update_world_share(world_id):
+    data = request.get_json(silent=True) or {}
+    mode = data.get("mode")
+    if mode not in ("view", "edit"):
+        return jsonify({"error": "Escolha se o link pode editar ou só visualizar."}), 400
+    share = worlds_table.update_share(current_user_id(), world_id, mode=mode)
+    if share is None:
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    return jsonify(worlds_table.share_summary(share))
+
+
+@app.route("/api/worlds/<world_id>/share", methods=["DELETE"])
+@login_required
+def delete_world_share(world_id):
+    if not worlds_table.clear_share(current_user_id(), world_id):
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    return jsonify({"ok": True})
+
+
+def share_visitor_id():
+    visitor = session.get("share_visitor")
+    if not visitor:
+        visitor = uuid.uuid4().hex
+        session["share_visitor"] = visitor
+    return visitor
+
+
+@app.route("/s/<token>")
+def shared_world_page(token):
+    found = worlds_table.find_by_share_token(token)
+    if not found:
+        return render_template("share.html", token=token, missing=True), 404
+    world = found["world"]
+    if current_user_id() != found["owner_id"]:
+        worlds_table.record_share_visit(token, share_visitor_id(), "view")
+    share = world.get("share") if isinstance(world.get("share"), dict) else {}
+    mode = share.get("mode", "view")
+    return render_template("share.html", token=token, missing=False, world=world, mode=mode)
+
+
+@app.route("/api/shared/<token>")
+def shared_world_data(token):
+    found = worlds_table.find_by_share_token(token)
+    if not found:
+        return jsonify({"error": "Link inválido ou desativado."}), 404
+    world = found["world"]
+    share = world.get("share") if isinstance(world.get("share"), dict) else {}
+    return jsonify({
+        "world": {
+            "id": world.get("id"),
+            "name": world.get("name", ""),
+            "icon": world.get("icon", "🌍"),
+            "description": world.get("description", ""),
+            "nodes": world.get("nodes", []),
+            "links": world.get("links", []),
+        },
+        "mode": share.get("mode", "view"),
+        "editable": share.get("mode") == "edit",
+    })
+
+
+@app.route("/api/shared/<token>", methods=["PUT"])
+def update_shared_world(token):
+    found = worlds_table.find_by_share_token(token)
+    if not found:
+        return jsonify({"error": "Link inválido ou desativado."}), 404
+    share = found["world"].get("share") if isinstance(found["world"].get("share"), dict) else {}
+    if share.get("mode") != "edit":
+        return jsonify({"error": "Este link é somente para visualização."}), 403
+    data = request.get_json(silent=True) or {}
+    payload = {}
+    if isinstance(data.get("nodes"), list):
+        payload["nodes"] = data["nodes"]
+    if isinstance(data.get("links"), list):
+        payload["links"] = data["links"]
+    if not payload:
+        return jsonify({"error": "Nada para salvar."}), 400
+    updated = worlds_table.update(found["owner_id"], found["world"].get("id"), payload)
+    if not updated:
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    worlds_table.record_share_visit(token, share_visitor_id(), "edit")
+    return jsonify({"ok": True})
+
+
+@app.route("/s/<token>/files/<library_id>/<path:file_path>")
+def shared_library_file(token, library_id, file_path):
+    found = worlds_table.find_by_share_token(token)
+    if not found:
+        return jsonify({"error": "Link inválido ou desativado."}), 404
+    nodes = found["world"].get("nodes") or []
+    allowed = any(
+        isinstance(node, dict)
+        and node.get("libraryId") == library_id
+        and node.get("name") == file_path
+        for node in nodes
+    )
+    if not allowed:
+        return jsonify({"error": "Arquivo não encontrado."}), 404
+    name, content = library_table.read_file(found["owner_id"], library_id, file_path)
+    if content is None:
+        return jsonify({"error": "Arquivo não encontrado."}), 404
+    mime_type = mimetypes.guess_type(name or file_path)[0] or "application/octet-stream"
+    return Response(content, mimetype=mime_type)
 
 
 @app.route("/api/libraries", methods=["GET"])

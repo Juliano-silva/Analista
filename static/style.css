@@ -844,6 +844,7 @@ body.is-resizing-inspector {
 .world-node-name {
   font-size: var(--node-font-size, 12px);
   font-family: var(--node-font-family, inherit);
+  color: var(--node-text-color, inherit);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -939,6 +940,7 @@ body.is-resizing-inspector {
   gap: 3px;
   font-size: calc(var(--node-font-size, 12px) - 1px);
   font-family: var(--node-font-family, inherit);
+  color: var(--node-text-color, inherit);
 }
 
 .node-list-item {

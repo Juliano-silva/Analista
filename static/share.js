@@ -201,6 +201,7 @@ function render() {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
       el.style.setProperty("--node-font-size", `${clampFontSize(node.fontSize)}px`);
       if (node.fontFamily) el.style.setProperty("--node-font-family", node.fontFamily);
+      if (/^#[0-9a-f]{6}$/i.test(node.fontColor || "")) el.style.setProperty("--node-text-color", node.fontColor);
       el.innerHTML = `
         <span class="world-node-name${node.type === "note" ? " editable" : ""}">${node.type === "note" ? renderMarkdown(node.name) : escapeHtml(node.name)}</span>
         ${node.type === "list" ? renderListItems(node) : ""}`;

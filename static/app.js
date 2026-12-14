@@ -58,6 +58,7 @@ let nodeNudgeSaveTimer = null;
 let cardInteractionActive = false;
 const DEFAULT_LINK_COLOR = "#657087";
 const DEFAULT_NODE_COLOR = "#171d2a";
+const DEFAULT_FONT_COLOR = "#edf1f7";
 const MIN_CANVAS_ZOOM = 0.5;
 const MAX_CANVAS_ZOOM = 2;
 const CANVAS_ZOOM_STEP = 0.1;
@@ -816,6 +817,10 @@ function nodeFontFamily(node) {
   return FONT_FAMILIES.some((family) => family.value === node.fontFamily) ? node.fontFamily : "";
 }
 
+function nodeFontColor(node) {
+  return /^#[0-9a-f]{6}$/i.test(node.fontColor || "") ? node.fontColor : "";
+}
+
 function nodeImage(node) {
   if (node.type !== "file" || !IMAGE_PATTERN.test(node.name || "")) return null;
   const library = (window.LIBRARIES || []).find((item) => item.id === node.libraryId);
@@ -857,6 +862,7 @@ function renderWorldCanvas() {
     if (!imageUrl) {
       el.style.setProperty("--node-font-size", `${nodeFontSize(node)}px`);
       if (nodeFontFamily(node)) el.style.setProperty("--node-font-family", nodeFontFamily(node));
+      if (nodeFontColor(node)) el.style.setProperty("--node-text-color", nodeFontColor(node));
     }
     if (!imageUrl) {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
@@ -1118,6 +1124,9 @@ function renderInspector() {
         <span id="font-size-level">${nodeFontSize(node)}px</span>
         <button class="btn btn-small" id="btn-font-bigger" type="button" aria-label="Aumentar fonte">+</button>
       </div>
+      <label class="color-control" for="node-font-color">Cor da fonte
+        <input id="node-font-color" type="color" value="${nodeFontColor(node) || DEFAULT_FONT_COLOR}">
+      </label>
     </div>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
@@ -1140,13 +1149,12 @@ function renderInspector() {
           </div>`).join("") || '<div class="inspector-empty">Nenhum item</div>'}
       </div>
       <form class="list-add-form" id="list-add-form">
-        <input type="text" id="list-new-item" placeholder="Novo item" maxlength="120" required>
+        <input type="text" id="list-new-item" placeholder="Novo item" required>
         <button class="btn btn-primary btn-small" type="submit">Adicionar</button>
       </form>` : ""}
     <h4>Conexões (${connections.length})</h4>
     ${connections.map((item) => `<div class="inspector-row">${nodeIcon(item)} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
     <div class="inspector-actions">
-      <button class="btn" id="btn-copy-node" type="button" title="Duplica o card e copia o conteúdo para a área de transferência">Copiar card</button>
       <button class="btn" id="btn-connect-node" type="button">Conectar a outro ponto</button>
       <button class="btn btn-danger" id="btn-remove-node" type="button">Remover ponto</button>
     </div>`;
@@ -1178,6 +1186,14 @@ function renderInspector() {
   }
   document.getElementById("btn-font-smaller")?.addEventListener("click", () => changeNodeFontSize(node, -1));
   document.getElementById("btn-font-bigger")?.addEventListener("click", () => changeNodeFontSize(node, 1));
+  const fontColorInput = document.getElementById("node-font-color");
+  if (fontColorInput) {
+    fontColorInput.addEventListener("input", (event) => {
+      node.fontColor = event.target.value;
+      applyNodeFont(node);
+    });
+    fontColorInput.addEventListener("change", saveCurrentWorld);
+  }
   if (node.type === "list") {
     node.items = listItems;
     worldInspector.querySelectorAll("[data-list-toggle]").forEach((checkbox) => {
@@ -1318,6 +1334,7 @@ function applyNodeFont(node) {
   if (!card) return;
   card.style.setProperty("--node-font-size", `${nodeFontSize(node)}px`);
   card.style.setProperty("--node-font-family", nodeFontFamily(node) || "inherit");
+  card.style.setProperty("--node-text-color", nodeFontColor(node) || "");
   const level = document.getElementById("font-size-level");
   if (level && selectedNodeId === node.id) level.textContent = `${nodeFontSize(node)}px`;
 }

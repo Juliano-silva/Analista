@@ -1338,7 +1338,7 @@ function renderInspector() {
     openNodeFileButton.addEventListener("click", () => openNodeFile(node));
   }
   document.getElementById("btn-connect-node").addEventListener("click", () => startConnectionAt(node.id));
-  document.getElementById("btn-copy-node").addEventListener("click", () => copySelectedNodes({ duplicate: true }));
+  document.getElementById("btn-copy-node")?.addEventListener("click", () => copySelectedNodes({ duplicate: true }));
   const smallerButton = document.getElementById("btn-node-smaller");
   if (smallerButton) smallerButton.addEventListener("click", () => resizeNode(node, -NODE_WIDTH_STEP));
   const biggerButton = document.getElementById("btn-node-bigger");

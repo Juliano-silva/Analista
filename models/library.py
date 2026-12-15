@@ -134,7 +134,7 @@ class _DownloadedFile:
         return self._buffer.read()
 
 
-def _ensure_public_host(hostname):
+def ensure_public_host(hostname):
     try:
         addresses = {info[4][0] for info in socket.getaddrinfo(hostname, None)}
     except OSError as error:
@@ -148,7 +148,7 @@ def _download_image(url):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Informe um link http(s) válido.")
-    _ensure_public_host(parsed.hostname)
+    ensure_public_host(parsed.hostname)
     request = urllib.request.Request(url, headers={"User-Agent": "MiniMundinhos/1.0"})
     with urllib.request.urlopen(request, timeout=20) as response:
         content_type = (response.headers.get_content_type() or "").lower()

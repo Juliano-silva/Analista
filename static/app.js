@@ -32,6 +32,12 @@ const VIDEO_PATTERN = /\.(mp4|webm|ogv|mov|m4v|mkv|avi)$/i;
 const SHEET_PATTERN = /\.(xlsx|xlsm|xls|csv)$/i;
 const PDF_PATTERN = /\.pdf$/i;
 const FRAME_PATTERN = /\.(pdf|xlsx|xlsm|xls|csv|txt|md|json|log|xml|ya?ml|ini|py|js|html|css)$/i;
+const WEB_URL_PATTERN = /^https?:\/\//i;
+const CRAWL_NODE_WIDTH = 360;
+const CRAWL_NODE_HEIGHT = 260;
+const CRAWL_GAP_X = 70;
+const CRAWL_GAP_Y = 80;
+const CRAWL_COLUMNS = 5;
 const MIN_NODE_WIDTH = 120;
 const MAX_NODE_WIDTH = 640;
 const MIN_NODE_HEIGHT = 80;
@@ -44,6 +50,7 @@ let imageZoom = 1;
 let authMode = "login";
 let activeFile = null;
 let worldIconImage = null;
+let editingWorldId = null;
 
 let worlds = [];
 let currentWorld = null;
@@ -819,6 +826,18 @@ function fileKindIcon(file) {
   return "📄";
 }
 
+function shortFileName(name) {
+  return String(name || "").split("/").pop();
+}
+
+function webHost(url) {
+  try {
+    return new URL(url).hostname || url;
+  } catch (error) {
+    return url;
+  }
+}
+
 async function openLibraryFile(libraryId, index) {
   const library = (window.LIBRARIES || []).find((item) => item.id === libraryId);
   const file = library?.files?.[index];
@@ -911,31 +930,189 @@ function resetWorldIcon() {
   updateWorldIconPreview();
 }
 
-async function createWorld(event) {
+function setCrawlerStatus(message, isError = false) {
+  const status = document.getElementById("world-crawler-status");
+  status.textContent = message || "";
+  status.classList.toggle("hidden", !message);
+  status.classList.toggle("error", Boolean(isError));
+}
+
+function openWorldDialog(world = null) {
+  editingWorldId = world ? world.id : null;
+  document.getElementById("world-form").reset();
+  setCrawlerStatus("");
+  worldIconImage = null;
+  document.getElementById("world-dialog-title").textContent = world ? "Editar mundo" : "Criar novo mundo";
+  document.getElementById("btn-submit-world").textContent = world ? "Salvar alterações" : "Criar mundo";
+  if (world) {
+    document.getElementById("world-name").value = world.name || "";
+    document.getElementById("world-description").value = world.description || "";
+    const icon = world.icon || "🌍";
+    if (isImageIcon(icon)) {
+      worldIconImage = icon;
+      document.getElementById("world-icon").value = "🌍";
+    } else {
+      document.getElementById("world-icon").value = icon;
+    }
+  }
+  updateWorldIconPreview();
+  worldDialog.showModal();
+}
+
+async function submitWorld(event) {
   event.preventDefault();
   const name = document.getElementById("world-name").value.trim();
   if (!name) return;
-  const response = await fetch("/api/worlds", {
+  const icon = worldIconImage || document.getElementById("world-icon").value.trim() || "🌍";
+  const description = document.getElementById("world-description").value.trim();
+  const crawlerUrl = document.getElementById("world-crawler-url").value.trim();
+  const crawlerDepth = Number(document.getElementById("world-crawler-depth").value) || 0;
+  const submitButton = document.getElementById("btn-submit-world");
+  submitButton.disabled = true;
+  try {
+    const payload = { name, icon, description };
+    const response = editingWorldId
+      ? await fetch(`/api/worlds/${editingWorldId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+      : await fetch("/api/worlds", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...payload, nodes: [], links: [], notes: [], folders: [] }),
+        });
+    const world = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setCrawlerStatus(world.error || "Não foi possível salvar o mundo.", true);
+      return;
+    }
+    if (editingWorldId) {
+      worlds = worlds.map((item) => (item.id === world.id ? world : item));
+      if (currentWorld && currentWorld.id === world.id) {
+        currentWorld = world;
+        document.getElementById("detail-title").textContent = world.name;
+        renderWorldCanvas();
+      }
+      renderWorldCards();
+      renderLibrary();
+    } else {
+      worlds.push(world);
+      renderWorldCards();
+      openWorld(world.id);
+    }
+    let crawlError = null;
+    if (crawlerUrl) {
+      try {
+        await crawlIntoWorld(world, crawlerUrl, crawlerDepth);
+      } catch (error) {
+        crawlError = error.message || "Não foi possível mapear esse site.";
+      }
+    }
+    worldDialog.close();
+    document.getElementById("world-form").reset();
+    resetWorldIcon();
+    editingWorldId = null;
+    if (crawlError) {
+      await askUser({ title: "Web Crawler", message: crawlError, withInput: false, confirmText: "OK" });
+    }
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function crawlIntoWorld(world, url, depth) {
+  setCrawlerStatus("Mapeando páginas…");
+  const response = await fetch("/api/crawl", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name,
-      icon: worldIconImage || document.getElementById("world-icon").value.trim() || "🌍",
-      description: document.getElementById("world-description").value.trim(),
-      nodes: [],
-      links: [],
-      notes: [],
-      folders: [],
-    }),
+    body: JSON.stringify({ url, depth }),
   });
-  if (!response.ok) return;
-  const world = await response.json();
-  worlds.push(world);
-  renderWorldCards();
-  worldDialog.close();
-  document.getElementById("world-form").reset();
-  resetWorldIcon();
-  openWorld(world.id);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Não foi possível mapear esse site.");
+  const pages = Array.isArray(result.pages) ? result.pages : [];
+  if (!pages.length) throw new Error("Nenhuma página encontrada.");
+  addCrawledPages(world, pages);
+  await fetch(`/api/worlds/${world.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(world),
+  });
+  if (currentWorld && currentWorld.id === world.id) {
+    renderWorldCanvas();
+    renderWorldCards();
+  }
+  setCrawlerStatus(`${pages.length} página(s) mapeada(s).`);
+}
+
+function addCrawledPages(world, pages) {
+  const nodes = Array.isArray(world.nodes) ? world.nodes : (world.nodes = []);
+  const links = Array.isArray(world.links) ? world.links : (world.links = []);
+  const ids = new Map();
+  for (const page of pages) {
+    const url = String(page.url || "");
+    if (!WEB_URL_PATTERN.test(url)) continue;
+    const existing = nodes.find((node) => node.type === "web" && node.url === url);
+    if (existing) {
+      ids.set(url, existing.id);
+      continue;
+    }
+    const id = crypto.randomUUID();
+    nodes.push({
+      id,
+      type: "web",
+      name: String(page.title || url).slice(0, 120),
+      url,
+      x: 0,
+      y: 0,
+      width: CRAWL_NODE_WIDTH,
+      height: CRAWL_NODE_HEIGHT,
+    });
+    ids.set(url, id);
+  }
+
+  const levels = new Map();
+  for (const page of pages) {
+    const id = ids.get(String(page.url || ""));
+    if (!id) continue;
+    const level = Math.max(0, Number(page.level) || 0);
+    if (!levels.has(level)) levels.set(level, []);
+    levels.get(level).push(id);
+  }
+  const base = nodePosition(nodes.length);
+  const centerX = base.x + 75;
+  const centerY = base.y + 50;
+  const rows = [...levels.entries()].sort((a, b) => a[0] - b[0]);
+  const visualRows = [];
+  for (const [, rowIds] of rows) {
+    for (let index = 0; index < rowIds.length; index += CRAWL_COLUMNS) {
+      visualRows.push(rowIds.slice(index, index + CRAWL_COLUMNS));
+    }
+  }
+  const totalHeight = visualRows.length * CRAWL_NODE_HEIGHT + Math.max(0, visualRows.length - 1) * CRAWL_GAP_Y;
+  visualRows.forEach((rowIds, rowIndex) => {
+    const rowWidth = rowIds.length * CRAWL_NODE_WIDTH + Math.max(0, rowIds.length - 1) * CRAWL_GAP_X;
+    rowIds.forEach((id, index) => {
+      const node = nodes.find((item) => item.id === id);
+      if (!node) return;
+      node.x = Math.round(centerX - rowWidth / 2 + index * (CRAWL_NODE_WIDTH + CRAWL_GAP_X));
+      node.y = Math.round(centerY - totalHeight / 2 + rowIndex * (CRAWL_NODE_HEIGHT + CRAWL_GAP_Y));
+    });
+  });
+
+  const existingKeys = new Set(links.map((link) => linkKey(link[0], link[1])));
+  for (const page of pages) {
+    const fromId = ids.get(String(page.url || ""));
+    if (!fromId) continue;
+    for (const target of page.links || []) {
+      const toId = ids.get(String(target));
+      if (!toId || toId === fromId) continue;
+      const key = linkKey(fromId, toId);
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      links.push([fromId, toId, "#6ea8fe"]);
+    }
+  }
 }
 
 function openWorld(id) {
@@ -1084,9 +1261,16 @@ function nodeTextSource(node) {
     : null;
 }
 
+function nodeWebUrl(node) {
+  if (node.type !== "web") return null;
+  const url = String(node.url || "");
+  return WEB_URL_PATTERN.test(url) ? url : null;
+}
+
 function defaultNodeWidth(node) {
   if (nodeImage(node)) return 320;
   if (nodeMedia(node)) return 260;
+  if (nodeWebUrl(node)) return CRAWL_NODE_WIDTH;
   if (nodeTextSource(node)) return 240;
   return 150;
 }
@@ -1111,7 +1295,8 @@ function renderWorldCanvas() {
     const imageUrl = nodeImage(node);
     const media = nodeMedia(node);
     const textSource = media ? null : nodeTextSource(node);
-    const hasVisual = Boolean(imageUrl || media || textSource);
+    const webUrl = media || textSource ? null : nodeWebUrl(node);
+    const hasVisual = Boolean(imageUrl || media || textSource || webUrl);
     el.style.width = `${nodeWidth(node)}px`;
     const nodeHeight = clampNodeHeight(node.height);
     if (nodeHeight) el.style.height = `${nodeHeight}px`;
@@ -1120,7 +1305,7 @@ function renderWorldCanvas() {
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
     el.classList.toggle("is-connecting", connectionMode);
     el.classList.toggle("has-image", Boolean(imageUrl));
-    el.classList.toggle("has-media", Boolean(media || textSource));
+    el.classList.toggle("has-media", Boolean(media || textSource || webUrl));
     el.classList.toggle("is-list", node.type === "list");
     if (!hasVisual) {
       el.style.setProperty("--node-font-size", `${nodeFontSize(node)}px`);
@@ -1142,6 +1327,10 @@ function renderWorldCanvas() {
     } else if (textSource) {
       mediaMarkup = `<span class="world-node-media-label">${nodeIcon(node)} ${escapeHtml(shortFileName(node.name))}</span>`
         + `<iframe class="world-node-text" src="${escapeAttribute(textSource)}" title="${escapeAttribute(node.name)}" loading="lazy"></iframe>`;
+    } else if (webUrl) {
+      mediaMarkup = `<span class="world-node-media-label">${nodeIcon(node)} ${escapeHtml(webHost(webUrl))}`
+        + `<a class="world-node-open-link" href="${escapeAttribute(webUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir no navegador">abrir ↗</a></span>`
+        + `<iframe class="world-node-web" src="${escapeAttribute(webUrl)}" title="${escapeAttribute(node.name)}" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
     }
     el.innerHTML = imageUrl
       ? `${visual}<span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`
@@ -1154,6 +1343,10 @@ function renderWorldCanvas() {
     if (imageUrl && nodeHeight) {
       el.querySelector(".world-node-image").style.height = "100%";
     }
+    el.querySelectorAll("a").forEach((anchor) => {
+      anchor.addEventListener("pointerdown", (event) => event.stopPropagation());
+      anchor.addEventListener("click", (event) => event.stopPropagation());
+    });
     el.addEventListener("pointerdown", startDrag);
     el.addEventListener("click", (event) => handleNodeClick(node.id, event));
     const nameEl = el.querySelector(".world-node-name");
@@ -1220,6 +1413,7 @@ function nodeIcon(node) {
   if (node.type === "folder") return "📁";
   if (node.type === "file") return fileKindIcon(node);
   if (node.type === "list") return "☑️";
+  if (node.type === "web") return "🌐";
   return "📝";
 }
 
@@ -1227,6 +1421,7 @@ function nodeTypeLabel(node) {
   if (node.type === "folder") return "Pasta";
   if (node.type === "file") return "Arquivo";
   if (node.type === "list") return "Lista";
+  if (node.type === "web") return "Página";
   return "Nota";
 }
 
@@ -1447,6 +1642,7 @@ function renderInspector() {
 
   const listItems = Array.isArray(node.items) ? node.items : [];
   const isImage = Boolean(nodeImage(node));
+  const webUrl = nodeWebUrl(node);
   worldInspector.innerHTML = `
     <h3 contenteditable="true" id="inspector-name">${escapeHtml(node.name)}</h3>
     ${isImage ? "" : `<label class="color-control" for="node-color">Fundo do card
@@ -1470,6 +1666,7 @@ function renderInspector() {
     </div>`}
     ${node.library ? `<p>Biblioteca: ${escapeHtml(node.library)}</p>` : ""}
     ${node.type === "file" ? `<button class="btn" id="btn-open-node-file" type="button">Abrir arquivo</button>` : ""}
+    ${webUrl ? `<p class="world-node-url">${escapeHtml(webUrl)}</p><button class="btn" id="btn-open-node-web" type="button">Abrir página</button>` : ""}
     <h4>Tamanho</h4>
     <div class="node-size-controls">
       <button class="btn btn-small" id="btn-node-smaller" type="button" aria-label="Diminuir card">−</button>
@@ -1569,6 +1766,10 @@ function renderInspector() {
   const openNodeFileButton = document.getElementById("btn-open-node-file");
   if (openNodeFileButton) {
     openNodeFileButton.addEventListener("click", () => openNodeFile(node));
+  }
+  const openNodeWebButton = document.getElementById("btn-open-node-web");
+  if (openNodeWebButton) {
+    openNodeWebButton.addEventListener("click", () => window.open(webUrl, "_blank", "noopener"));
   }
   document.getElementById("btn-connect-node").addEventListener("click", () => startConnectionAt(node.id));
   document.getElementById("btn-copy-node")?.addEventListener("click", () => copySelectedNodes({ duplicate: true }));
@@ -2220,9 +2421,9 @@ document.getElementById("btn-image-zoom-out").addEventListener("click", () => se
 document.getElementById("btn-image-zoom-in").addEventListener("click", () => setImageZoom(imageZoom + 0.25));
 document.getElementById("tab-worlds").addEventListener("click", () => showView("worlds"));
 document.getElementById("tab-library").addEventListener("click", () => showView("library"));
-document.getElementById("btn-new-world").addEventListener("click", () => {
-  resetWorldIcon();
-  worldDialog.showModal();
+document.getElementById("btn-new-world").addEventListener("click", () => openWorldDialog());
+document.getElementById("btn-edit-world").addEventListener("click", () => {
+  if (currentWorld) openWorldDialog(currentWorld);
 });
 document.getElementById("btn-world-icon-image").addEventListener("click", () => document.getElementById("world-icon-file").click());
 document.getElementById("world-icon-file").addEventListener("change", async (event) => {
@@ -2244,8 +2445,9 @@ document.getElementById("world-icon").addEventListener("input", () => {
 document.getElementById("btn-cancel-world").addEventListener("click", () => {
   worldDialog.close();
   resetWorldIcon();
+  editingWorldId = null;
 });
-document.getElementById("world-form").addEventListener("submit", createWorld);
+document.getElementById("world-form").addEventListener("submit", submitWorld);
 document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
 document.getElementById("btn-share-world").addEventListener("click", openShareDialog);
 document.getElementById("share-form").addEventListener("submit", saveShare);
@@ -2298,6 +2500,8 @@ canvasContent.addEventListener("dblclick", (event) => {
   if (!node) return;
   if (node.type === "file") {
     openNodeFile(node);
+  } else if (node.type === "web" && nodeWebUrl(node)) {
+    window.open(nodeWebUrl(node), "_blank", "noopener");
   } else if (node.type === "note") {
     const freshEl = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
     const nameEl = freshEl?.querySelector(".world-node-name");
@@ -2348,7 +2552,7 @@ window.AppShortcuts = {
   nudgeSelectedNode: (dx, dy) => nudgeSelectedNode(dx, dy),
   copySelectedNodes: (options) => copySelectedNodes(options),
   pasteNodes: () => pasteNodes(),
-  openWorldDialog: () => worldDialog.showModal(),
+  openWorldDialog: () => openWorldDialog(),
 };
 
 setCanvasZoom(canvasZoom);

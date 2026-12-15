@@ -1559,3 +1559,87 @@ dialog select:focus {
     font-size: 10px;
   }
 }
+
+.world-node.has-media {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px;
+  text-align: left;
+}
+
+.world-node-media-label {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.world-node-open-link,
+.world-node-media-label a {
+  color: var(--primary);
+}
+
+.world-node-text,
+.world-node-web {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 120px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.world-node-text {
+  height: 180px;
+}
+
+.world-node-web {
+  height: 220px;
+}
+
+.world-inspector p.world-node-url {
+  overflow-wrap: anywhere;
+  color: var(--primary);
+  font-size: 11px;
+}
+
+.crawler-field {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+
+.crawler-field legend {
+  padding: 0 6px;
+  color: var(--primary);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+}
+
+.crawler-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.crawler-status {
+  margin: 0;
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.crawler-status.error {
+  color: var(--danger);
+}

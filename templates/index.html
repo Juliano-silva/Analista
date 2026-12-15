@@ -76,6 +76,7 @@
             <h2 id="detail-title"></h2>
           </div>
           <div class="detail-actions">
+            <button class="btn" id="btn-edit-world" type="button" title="Editar nome, ícone e descrição do mundo">Editar</button>
             <button class="btn" id="btn-share-world" type="button" title="Compartilhar link do mundo">Compartilhar</button>
             <button class="btn" id="btn-export-jpg" type="button" title="Exportar o mapa em JPG">Exportar JPG</button>
             <button class="btn" id="btn-export-pdf" type="button" title="Exportar o mapa em PDF (via impressão)">Exportar PDF</button>
@@ -115,7 +116,7 @@
 
     <dialog id="world-dialog">
       <form id="world-form" method="dialog">
-        <h2>Criar novo mundo</h2>
+        <h2 id="world-dialog-title">Criar novo mundo</h2>
         <label>Nome<input type="text" id="world-name" required maxlength="60" placeholder="Ex.: Projeto Aurora"></label>
         <label>Ícone
           <span class="icon-field">
@@ -126,9 +127,24 @@
           </span>
         </label>
         <label>Descrição<textarea id="world-description" rows="3" placeholder="Sobre o que é este mundo?"></textarea></label>
+        <fieldset class="crawler-field">
+          <legend>Web Crawler</legend>
+          <label>Endereço do site
+            <input type="text" id="world-crawler-url" placeholder="https://exemplo.com" inputmode="url" autocomplete="off">
+          </label>
+          <label>Profundidade
+            <select id="world-crawler-depth">
+              <option value="0">Só a página inicial</option>
+              <option value="1" selected>Página inicial + links</option>
+              <option value="2">Dois níveis de links</option>
+            </select>
+          </label>
+          <p class="crawler-hint">Opcional: cria um card por página encontrada, liga as páginas com linhas e mostra cada página em um iframe.</p>
+          <p class="crawler-status hidden" id="world-crawler-status" role="status" aria-live="polite"></p>
+        </fieldset>
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="btn-cancel-world" type="button">Cancelar</button>
-          <button class="btn btn-primary" type="submit">Criar mundo</button>
+          <button class="btn btn-primary" id="btn-submit-world" type="submit">Criar mundo</button>
         </div>
       </form>
     </dialog>

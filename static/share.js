@@ -165,6 +165,20 @@ function nodeImage(node) {
   return fileUrl(node);
 }
 
+function nodeWebUrl(node) {
+  if (node.type !== "web") return null;
+  const url = String(node.url || "");
+  return /^https?:\/\//i.test(url) ? url : null;
+}
+
+function webHost(url) {
+  try {
+    return new URL(url).hostname || url;
+  } catch (error) {
+    return url;
+  }
+}
+
 function renderListItems(node) {
   const items = Array.isArray(node.items) ? node.items : [];
   if (!items.length) return '<div class="node-list-empty">Lista vazia</div>';
@@ -186,17 +200,23 @@ function render() {
     el.style.left = `${Number(node.x) || 0}px`;
     el.style.top = `${Number(node.y) || 0}px`;
     const imageUrl = nodeImage(node);
-    el.style.width = `${clampNodeWidth(node.width || (imageUrl ? 320 : 150))}px`;
+    const webUrl = nodeWebUrl(node);
+    el.style.width = `${clampNodeWidth(node.width || (imageUrl ? 320 : webUrl ? 360 : 150))}px`;
     const height = clampNodeHeight(node.height);
     if (height) el.style.height = `${height}px`;
     el.classList.toggle("selected", node.id === selectedNodeId);
     el.classList.toggle("has-image", Boolean(imageUrl));
+    el.classList.toggle("has-media", Boolean(webUrl));
     el.classList.toggle("is-list", node.type === "list");
     if (imageUrl) {
       el.innerHTML = `<img class="world-node-image" src="${escapeAttribute(imageUrl)}" alt="${escapeAttribute(node.name)}" draggable="false">`;
       const image = el.querySelector("img");
       image.addEventListener("error", () => image.remove());
       if (height) image.style.height = "100%";
+    } else if (webUrl) {
+      el.innerHTML = `<span class="world-node-media-label">🌐 ${escapeHtml(webHost(webUrl))}`
+        + `<a class="world-node-open-link" href="${escapeAttribute(webUrl)}" target="_blank" rel="noopener noreferrer">abrir ↗</a></span>`
+        + `<iframe class="world-node-web" src="${escapeAttribute(webUrl)}" title="${escapeAttribute(node.name)}" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
     } else {
       el.style.backgroundColor = /^#[0-9a-f]{6}$/i.test(node.color || "") ? node.color : DEFAULT_NODE_COLOR;
       el.style.setProperty("--node-font-size", `${clampFontSize(node.fontSize)}px`);
@@ -306,6 +326,10 @@ function startDrag(event) {
 function handleDoubleClick(node, el) {
   if (node.type === "file") {
     window.open(fileUrl(node), "_blank", "noopener");
+    return;
+  }
+  if (node.type === "web" && nodeWebUrl(node)) {
+    window.open(node.url, "_blank", "noopener");
     return;
   }
   if (!editable) return;

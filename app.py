@@ -15,6 +15,7 @@ from flask import (
 )
 from markupsafe import escape
 
+from models import crawler
 from models import library as library_table
 from models import users as users_table
 from models import worlds as worlds_table
@@ -197,6 +198,26 @@ def delete_world(world_id):
     if not worlds_table.delete(current_user_id(), world_id):
         return jsonify({"error": "Mundo não encontrado."}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/crawl", methods=["POST"])
+@login_required
+def crawl_site():
+    data = request.get_json(silent=True) or {}
+    url = str(data.get("url", "")).strip()
+    if not url:
+        return jsonify({"error": "Informe o endereço do site."}), 400
+    try:
+        depth = max(0, min(2, int(data.get("depth", 1))))
+    except (TypeError, ValueError):
+        depth = 1
+    try:
+        return jsonify(crawler.crawl(url, depth=depth))
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        app.logger.error("Erro no web crawler: %s", error)
+        return jsonify({"error": "Não foi possível mapear esse site."}), 502
 
 
 @app.route("/api/worlds/<world_id>/share", methods=["GET"])

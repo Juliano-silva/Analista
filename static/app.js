@@ -1746,6 +1746,12 @@ function renderInspector() {
     return;
   }
 
+  const multiNodes = currentWorld.nodes.filter((item) => selectedNodeIds.has(item.id));
+  if (multiNodes.length > 1) {
+    renderMultiInspector(multiNodes);
+    return;
+  }
+
   const node = currentWorld.nodes.find((item) => item.id === selectedNodeId);
   if (!node) {
     worldInspector.innerHTML = '<div class="inspector-empty">Clique em um ponto para ver seus detalhes.<br><br>Selecione um ponto e use “Conectar” aqui na lateral.<br><br>Clique em uma linha para trocar sua cor.</div>';
@@ -1895,6 +1901,109 @@ function renderInspector() {
   const biggerButton = document.getElementById("btn-node-bigger");
   if (biggerButton) biggerButton.addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
   document.getElementById("btn-remove-node").addEventListener("click", removeSelected);
+}
+
+function renderMultiInspector(nodes) {
+  const primary = nodes.find((item) => item.id === selectedNodeId) || nodes[0];
+  const color = /^#[0-9a-f]{6}$/i.test(primary.color || "") ? primary.color : DEFAULT_NODE_COLOR;
+  const fontColor = nodeFontColor(primary) || DEFAULT_FONT_COLOR;
+  worldInspector.innerHTML = `
+    <span class="world-node-type">Seleção múltipla</span>
+    <h3>${nodes.length} pontos selecionados</h3>
+    <label class="color-control" for="bulk-node-color">Fundo dos cards
+      <input id="bulk-node-color" type="color" value="${color}">
+    </label>
+    ${colorPaletteMarkup("bulk-node-color")}
+    <h4>Fonte</h4>
+    <div class="font-controls">
+      <select id="bulk-font-family" aria-label="Fonte dos cards">
+        ${FONT_FAMILIES.map((family) => `<option value="${escapeAttribute(family.value)}"${nodeFontFamily(primary) === family.value ? " selected" : ""}>${escapeHtml(family.label)}</option>`).join("")}
+      </select>
+      <div class="node-size-controls">
+        <button class="btn btn-small" id="btn-bulk-font-smaller" type="button" aria-label="Diminuir fonte">−</button>
+        <span id="bulk-font-size-level">${nodeFontSize(primary)}px</span>
+        <button class="btn btn-small" id="btn-bulk-font-bigger" type="button" aria-label="Aumentar fonte">+</button>
+      </div>
+      <label class="color-control" for="bulk-font-color">Cor da fonte
+        <input id="bulk-font-color" type="color" value="${fontColor}">
+      </label>
+      ${colorPaletteMarkup("bulk-font-color")}
+    </div>
+    <h4>Tamanho</h4>
+    <div class="node-size-controls">
+      <button class="btn btn-small" id="btn-bulk-node-smaller" type="button" aria-label="Diminuir cards">−</button>
+      <span id="bulk-node-size-level">${nodeWidth(primary)}px</span>
+      <button class="btn btn-small" id="btn-bulk-node-bigger" type="button" aria-label="Aumentar cards">+</button>
+    </div>
+    <div class="inspector-actions">
+      <button class="btn btn-danger" id="btn-remove-selected" type="button">Remover ${nodes.length} pontos</button>
+    </div>`;
+
+  const applyAll = (callback) => {
+    for (const node of nodes) callback(node);
+  };
+
+  const colorInput = document.getElementById("bulk-node-color");
+  colorInput.addEventListener("input", (event) => {
+    applyAll((node) => {
+      node.color = event.target.value;
+      const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+      if (card) card.style.backgroundColor = node.color;
+    });
+  });
+  colorInput.addEventListener("change", () => {
+    rememberColor(colorInput.value);
+    saveCurrentWorld();
+  });
+
+  const fontFamilySelect = document.getElementById("bulk-font-family");
+  fontFamilySelect.addEventListener("change", (event) => {
+    applyAll((node) => {
+      node.fontFamily = event.target.value;
+      applyNodeFont(node);
+    });
+    saveCurrentWorld();
+  });
+
+  const changeFontSize = (delta) => {
+    applyAll((node) => {
+      node.fontSize = clampFontSize(nodeFontSize(node) + delta);
+      applyNodeFont(node);
+    });
+    document.getElementById("bulk-font-size-level").textContent = `${nodeFontSize(primary)}px`;
+    clearTimeout(nodeResizeSaveTimer);
+    nodeResizeSaveTimer = setTimeout(saveCurrentWorld, 400);
+  };
+  document.getElementById("btn-bulk-font-smaller").addEventListener("click", () => changeFontSize(-1));
+  document.getElementById("btn-bulk-font-bigger").addEventListener("click", () => changeFontSize(1));
+
+  const fontColorInput = document.getElementById("bulk-font-color");
+  fontColorInput.addEventListener("input", (event) => {
+    applyAll((node) => {
+      node.fontColor = event.target.value;
+      applyNodeFont(node);
+    });
+  });
+  fontColorInput.addEventListener("change", () => {
+    rememberColor(fontColorInput.value);
+    saveCurrentWorld();
+  });
+
+  const changeWidth = (delta) => {
+    applyAll((node) => {
+      node.width = clampNodeWidth((Number(node.width) || defaultNodeWidth(node)) + delta);
+      const card = canvasContent.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+      if (card) card.style.width = `${node.width}px`;
+    });
+    document.getElementById("bulk-node-size-level").textContent = `${nodeWidth(primary)}px`;
+    drawWorldWires();
+    clearTimeout(nodeResizeSaveTimer);
+    nodeResizeSaveTimer = setTimeout(saveCurrentWorld, 400);
+  };
+  document.getElementById("btn-bulk-node-smaller").addEventListener("click", () => changeWidth(-NODE_WIDTH_STEP));
+  document.getElementById("btn-bulk-node-bigger").addEventListener("click", () => changeWidth(NODE_WIDTH_STEP));
+
+  document.getElementById("btn-remove-selected").addEventListener("click", removeSelected);
 }
 
 function startDrag(event) {

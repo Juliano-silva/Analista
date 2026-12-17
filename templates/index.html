@@ -53,9 +53,17 @@
             <span class="eyebrow">Área principal</span>
             <h2>Meus mundos</h2>
           </div>
-          <button class="btn btn-primary" id="btn-new-world" type="button" title="Novo mundo (N)">+ Novo mundo</button>
+          <div class="heading-actions">
+            <button class="btn btn-ghost" id="btn-toggle-trash" type="button" title="Ver mundos excluídos">Lixeira</button>
+            <button class="btn btn-primary" id="btn-new-world" type="button" title="Novo mundo (N)">+ Novo mundo</button>
+          </div>
         </div>
         <div class="world-grid" id="world-grid"></div>
+        <section class="trash-section hidden" id="trash-section">
+          <h3>Lixeira</h3>
+          <p class="library-hint">Mundos excluídos ficam aqui até você restaurar ou apagar de vez.</p>
+          <div class="trash-grid" id="trash-grid"></div>
+        </section>
       </section>
 
       <section class="library-view hidden" id="library-view">
@@ -78,9 +86,9 @@
           <div class="detail-actions">
             <button class="btn" id="btn-edit-world" type="button" title="Editar nome, ícone e descrição do mundo">Editar</button>
             <button class="btn" id="btn-share-world" type="button" title="Compartilhar link do mundo">Compartilhar</button>
+            <button class="btn" id="btn-history-world" type="button" title="Ver versões anteriores do mundo">Histórico</button>
             <button class="btn" id="btn-export-jpg" type="button" title="Exportar o mapa em JPG">Exportar JPG</button>
             <button class="btn" id="btn-export-pdf" type="button" title="Exportar o mapa em PDF (via impressão)">Exportar PDF</button>
-            <button class="btn btn-danger" id="btn-delete-world" type="button">Excluir</button>
           </div>
         </div>
         <div class="detail-layout">
@@ -212,6 +220,17 @@
       </form>
     </dialog>
 
+    <dialog id="history-dialog">
+      <div class="file-dialog-content">
+        <div class="file-dialog-heading">
+          <h2>Histórico do mundo</h2>
+          <button class="btn btn-ghost" id="btn-close-history" type="button">Fechar</button>
+        </div>
+        <p class="library-hint">Uma versão do mundo é guardada a cada poucos minutos de edição. Restaurar mantém o estado atual no histórico.</p>
+        <div class="history-list" id="history-list"></div>
+      </div>
+    </dialog>
+
     <dialog id="shortcuts-dialog">
       <form method="dialog">
         <h2>Atalhos</h2>
@@ -252,7 +271,7 @@
 
   <script>window.LIBRARIES = {{ libraries | tojson }}; window.AUTHENTICATED = {{ authenticated | tojson }};</script>
   <script src="{{ url_for('static', filename='markdown.js') }}"></script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
-  <script src="{{ url_for('static', filename='shortcuts.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='shortcuts.js') }}"></script>
 </body>
 </html>

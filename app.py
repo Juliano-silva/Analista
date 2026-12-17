@@ -33,6 +33,16 @@ def file_extension(name):
     return os.path.splitext(str(name or ""))[1].lower()
 
 
+def public_world(world):
+    if not isinstance(world, dict):
+        return world
+    return {key: value for key, value in world.items() if key != "history"}
+
+
+def public_worlds(worlds):
+    return [public_world(world) for world in worlds]
+
+
 def file_response(name, content, inline=False):
     mime_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
     headers = {}
@@ -164,10 +174,20 @@ def favicon():
 @login_required
 def get_worlds():
     try:
-        return jsonify(worlds_table.list_all(current_user_id()))
+        return jsonify(public_worlds(worlds_table.list_all(current_user_id())))
     except RuntimeError as error:
         app.logger.error("%s", error)
         return jsonify({"error": "Não foi possível carregar os mundos."}), 500
+
+
+@app.route("/api/worlds/trash", methods=["GET"])
+@login_required
+def get_trashed_worlds():
+    try:
+        return jsonify(public_worlds(worlds_table.list_all(current_user_id(), trashed=True)))
+    except RuntimeError as error:
+        app.logger.error("%s", error)
+        return jsonify({"error": "Não foi possível carregar a lixeira."}), 500
 
 
 @app.route("/api/worlds", methods=["POST"])
@@ -180,7 +200,7 @@ def create_world():
     world = worlds_table.create(current_user_id(), data)
     if not world:
         return jsonify({"error": "Não foi possível salvar o mundo."}), 500
-    return jsonify(world), 201
+    return jsonify(public_world(world)), 201
 
 
 @app.route("/api/worlds/<world_id>", methods=["PUT"])
@@ -189,7 +209,7 @@ def update_world(world_id):
     world = worlds_table.update(current_user_id(), world_id, request.get_json(silent=True) or {})
     if not world:
         return jsonify({"error": "Mundo não encontrado."}), 404
-    return jsonify(world)
+    return jsonify(public_world(world))
 
 
 @app.route("/api/worlds/<world_id>", methods=["DELETE"])
@@ -198,6 +218,41 @@ def delete_world(world_id):
     if not worlds_table.delete(current_user_id(), world_id):
         return jsonify({"error": "Mundo não encontrado."}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/worlds/<world_id>/restore", methods=["POST"])
+@login_required
+def restore_world(world_id):
+    world = worlds_table.restore(current_user_id(), world_id)
+    if not world:
+        return jsonify({"error": "Mundo não encontrado na lixeira."}), 404
+    return jsonify(public_world(world))
+
+
+@app.route("/api/worlds/<world_id>/purge", methods=["DELETE"])
+@login_required
+def purge_world(world_id):
+    if not worlds_table.purge(current_user_id(), world_id):
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/worlds/<world_id>/history", methods=["GET"])
+@login_required
+def get_world_history(world_id):
+    history = worlds_table.list_history(current_user_id(), world_id)
+    if history is None:
+        return jsonify({"error": "Mundo não encontrado."}), 404
+    return jsonify(history)
+
+
+@app.route("/api/worlds/<world_id>/history/<version_id>/restore", methods=["POST"])
+@login_required
+def restore_world_history(world_id, version_id):
+    world = worlds_table.restore_history(current_user_id(), world_id, version_id)
+    if not world:
+        return jsonify({"error": "Versão não encontrada."}), 404
+    return jsonify(public_world(world))
 
 
 @app.route("/api/crawl", methods=["POST"])

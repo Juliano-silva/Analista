@@ -6,6 +6,8 @@ from models.supabase_client import supabase
 
 MAX_SHARE_HISTORY = 500
 EDIT_HISTORY_THROTTLE_SECONDS = 60
+MAX_WORLD_HISTORY = 40
+HISTORY_THROTTLE_SECONDS = 300
 
 
 def _normalize(row):
@@ -17,7 +19,31 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def list_all(owner_id):
+def _history(world):
+    history = world.get("history")
+    return history if isinstance(history, list) else []
+
+
+def _push_history(world, force=False):
+    history = _history(world)
+    now = datetime.now(timezone.utc)
+    if not force and history:
+        try:
+            last = datetime.fromisoformat(history[-1].get("at"))
+            if (now - last).total_seconds() < HISTORY_THROTTLE_SECONDS:
+                return history
+        except (TypeError, ValueError, AttributeError):
+            pass
+    snapshot = {key: value for key, value in world.items() if key != "history"}
+    history.append({
+        "id": uuid.uuid4().hex,
+        "at": now.isoformat(timespec="seconds"),
+        "data": snapshot,
+    })
+    return history[-MAX_WORLD_HISTORY:]
+
+
+def list_all(owner_id, trashed=False):
     response = (
         supabase.table("worlds")
         .select("data")
@@ -25,7 +51,11 @@ def list_all(owner_id):
         .order("created_at")
         .execute()
     )
-    return [item for item in (_normalize(row) for row in response.data) if item]
+    return [
+        item
+        for item in (_normalize(row) for row in response.data)
+        if item and bool(item.get("trashed")) == trashed
+    ]
 
 
 def get(owner_id, world_id):
@@ -78,6 +108,7 @@ def update(owner_id, world_id, data):
         "links": data.get("links", world.get("links", [])),
         "palette": data.get("palette", world.get("palette", [])),
     }
+    updated["history"] = _push_history(world)
     response = (
         supabase.table("worlds")
         .update({"data": updated})
@@ -89,6 +120,24 @@ def update(owner_id, world_id, data):
 
 
 def delete(owner_id, world_id):
+    world = get(owner_id, world_id)
+    if not world:
+        return False
+    world["trashed"] = True
+    world["trashed_at"] = _now()
+    return _save(owner_id, world_id, world)
+
+
+def restore(owner_id, world_id):
+    world = get(owner_id, world_id)
+    if not world:
+        return None
+    world.pop("trashed", None)
+    world.pop("trashed_at", None)
+    return world if _save(owner_id, world_id, world) else None
+
+
+def purge(owner_id, world_id):
     response = (
         supabase.table("worlds")
         .delete()
@@ -97,6 +146,39 @@ def delete(owner_id, world_id):
         .execute()
     )
     return bool(response.data)
+
+
+def list_history(owner_id, world_id):
+    world = get(owner_id, world_id)
+    if not world:
+        return None
+    entries = []
+    for version in reversed(_history(world)):
+        data = version.get("data") if isinstance(version.get("data"), dict) else {}
+        entries.append({
+            "id": version.get("id"),
+            "at": version.get("at"),
+            "name": data.get("name", ""),
+            "nodes": len(data.get("nodes") or []),
+            "links": len(data.get("links") or []),
+        })
+    return entries
+
+
+def restore_history(owner_id, world_id, version_id):
+    world = get(owner_id, world_id)
+    if not world:
+        return None
+    version = next((item for item in _history(world) if item.get("id") == version_id), None)
+    if not version or not isinstance(version.get("data"), dict):
+        return None
+    history = _push_history(world, force=True)
+    restored = {**world}
+    for key in ("name", "icon", "description", "notes", "folders", "nodes", "links", "palette"):
+        if key in version["data"]:
+            restored[key] = version["data"][key]
+    restored["history"] = history
+    return restored if _save(owner_id, world_id, restored) else None
 
 
 def _save(owner_id, world_id, world):
@@ -122,7 +204,7 @@ def find_by_share_token(token):
     for row in response.data or []:
         world = _normalize(row)
         share = world.get("share") if world else None
-        if isinstance(share, dict) and share.get("token") == token:
+        if isinstance(share, dict) and share.get("token") == token and not world.get("trashed"):
             return {"owner_id": row.get("owner_id"), "world": world}
     return None
 

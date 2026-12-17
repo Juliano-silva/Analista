@@ -1,4 +1,47 @@
-﻿const worldsView = document.getElementById("worlds-view");
+﻿import {
+  IMAGE_PATTERN,
+  AUDIO_PATTERN,
+  VIDEO_PATTERN,
+  SHEET_PATTERN,
+  PDF_PATTERN,
+  FRAME_PATTERN,
+  WEB_URL_PATTERN,
+  CRAWL_NODE_WIDTH,
+  CRAWL_NODE_HEIGHT,
+  CRAWL_GAP_X,
+  CRAWL_GAP_Y,
+  CRAWL_COLUMNS,
+  MIN_NODE_WIDTH,
+  MAX_NODE_WIDTH,
+  MIN_NODE_HEIGHT,
+  MAX_NODE_HEIGHT,
+  NODE_WIDTH_STEP,
+  NODE_WIDTH_WHEEL_STEP,
+  CANVAS_DOT_SIZE,
+  DEFAULT_LINK_COLOR,
+  DEFAULT_NODE_COLOR,
+  DEFAULT_FONT_COLOR,
+  MIN_CANVAS_ZOOM,
+  MAX_CANVAS_ZOOM,
+  CANVAS_ZOOM_STEP,
+  MIN_LINK_WIDTH,
+  MAX_LINK_WIDTH,
+  DEFAULT_LINK_WIDTH,
+  LINK_BORDER_EXTRA,
+  PALETTE_LIMIT,
+  DEFAULT_INSPECTOR_WIDTH,
+  MIN_INSPECTOR_WIDTH,
+  MAX_INSPECTOR_WIDTH,
+  INSPECTOR_WIDTH_STORAGE,
+  VIEWPORT_STORAGE_PREFIX,
+  DEFAULT_FONT_SIZE,
+  MIN_FONT_SIZE,
+  MAX_FONT_SIZE,
+  FONT_FAMILIES,
+  WORLD_REFRESH_MS,
+} from "./configs.js";
+
+const worldsView = document.getElementById("worlds-view");
 const libraryView = document.getElementById("library-view");
 const worldDetail = document.getElementById("world-detail");
 const worldGrid = document.getElementById("world-grid");
@@ -26,25 +69,11 @@ const promptForm = document.getElementById("prompt-form");
 const promptInput = document.getElementById("prompt-input");
 const buttonPromptCancel = document.getElementById("btn-prompt-cancel");
 const buttonPromptConfirm = document.getElementById("btn-prompt-confirm");
-const IMAGE_PATTERN = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$/i;
-const AUDIO_PATTERN = /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba|wma)$/i;
-const VIDEO_PATTERN = /\.(mp4|webm|ogv|mov|m4v|mkv|avi)$/i;
-const SHEET_PATTERN = /\.(xlsx|xlsm|xls|csv)$/i;
-const PDF_PATTERN = /\.pdf$/i;
-const FRAME_PATTERN = /\.(pdf|xlsx|xlsm|xls|csv|txt|md|json|log|xml|ya?ml|ini|py|js|html|css)$/i;
-const WEB_URL_PATTERN = /^https?:\/\//i;
-const CRAWL_NODE_WIDTH = 360;
-const CRAWL_NODE_HEIGHT = 260;
-const CRAWL_GAP_X = 70;
-const CRAWL_GAP_Y = 80;
-const CRAWL_COLUMNS = 5;
-const MIN_NODE_WIDTH = 120;
-const MAX_NODE_WIDTH = 640;
-const MIN_NODE_HEIGHT = 80;
-const MAX_NODE_HEIGHT = 640;
-const NODE_WIDTH_STEP = 60;
-const NODE_WIDTH_WHEEL_STEP = 30;
-const CANVAS_DOT_SIZE = 24;
+const trashSection = document.getElementById("trash-section");
+const trashGrid = document.getElementById("trash-grid");
+const historyDialog = document.getElementById("history-dialog");
+const historyList = document.getElementById("history-list");
+
 let imageZoom = 1;
 
 let authMode = "login";
@@ -71,32 +100,6 @@ let cardInteractionActive = false;
 let activeMarquee = null;
 let marqueeMoved = false;
 let spacePanHeld = false;
-const DEFAULT_LINK_COLOR = "#657087";
-const DEFAULT_NODE_COLOR = "#171d2a";
-const DEFAULT_FONT_COLOR = "#edf1f7";
-const MIN_CANVAS_ZOOM = 0.5;
-const MAX_CANVAS_ZOOM = 2;
-const CANVAS_ZOOM_STEP = 0.1;
-const MIN_LINK_WIDTH = 1;
-const MAX_LINK_WIDTH = 12;
-const DEFAULT_LINK_WIDTH = 2;
-const LINK_BORDER_EXTRA = 4;
-const PALETTE_LIMIT = 18;
-const DEFAULT_INSPECTOR_WIDTH = 280;
-const MIN_INSPECTOR_WIDTH = 220;
-const MAX_INSPECTOR_WIDTH = 720;
-const INSPECTOR_WIDTH_STORAGE = "mundinhos.inspectorWidth";
-const VIEWPORT_STORAGE_PREFIX = "mundinhos.viewport.";
-const DEFAULT_FONT_SIZE = 12;
-const MIN_FONT_SIZE = 8;
-const MAX_FONT_SIZE = 48;
-const FONT_FAMILIES = [
-  { label: "Padrão", value: "" },
-  { label: "Sans-serif", value: 'Inter, "Segoe UI", sans-serif' },
-  { label: "Serifada", value: "Georgia, 'Times New Roman', serif" },
-  { label: "Monoespaçada", value: '"Cascadia Code", Consolas, monospace' },
-  { label: "Manuscrita", value: '"Comic Sans MS", "Segoe Print", cursive' },
-];
 let viewportSaveTimer = null;
 let nodeClipboard = [];
 let copiedNodeText = "";
@@ -552,18 +555,132 @@ function renderWorldCards() {
     const nodes = Array.isArray(world.nodes) ? world.nodes.length : 0;
     const links = Array.isArray(world.links) ? world.links.length : 0;
     return `
-      <button class="world-card" type="button" data-world-id="${escapeHtml(world.id)}">
-        <span class="world-icon">${isImageIcon(world.icon) ? `<img src="${escapeAttribute(world.icon)}" alt="">` : escapeHtml(world.icon || "🌍")}</span>
-        <h3>${escapeHtml(world.name)}</h3>
-        <p>${escapeHtml(world.description || "Sem descrição")}</p>
-        <footer><span>${nodes} pontos</span><span>${links} conexões</span></footer>
-      </button>`;
+      <div class="world-card-wrap">
+        <button class="world-card" type="button" data-world-id="${escapeHtml(world.id)}">
+          <span class="world-icon">${isImageIcon(world.icon) ? `<img src="${escapeAttribute(world.icon)}" alt="">` : escapeHtml(world.icon || "🌍")}</span>
+          <h3>${escapeHtml(world.name)}</h3>
+          <p>${escapeHtml(world.description || "Sem descrição")}</p>
+          <footer><span>${nodes} pontos</span><span>${links} conexões</span></footer>
+        </button>
+        <button class="world-card-delete" type="button" data-trash-world-id="${escapeHtml(world.id)}" title="Mover para a lixeira" aria-label="Excluir ${escapeAttribute(world.name)}">✕</button>
+      </div>`;
   }).join("");
 
   worldGrid.querySelectorAll(".world-card").forEach((card) => {
     card.addEventListener("click", () => openWorld(card.dataset.worldId));
   });
+  worldGrid.querySelectorAll("[data-trash-world-id]").forEach((button) => {
+    button.addEventListener("click", () => trashWorld(button.dataset.trashWorldId));
+  });
 }
+
+async function trashWorld(worldId) {
+  const world = worlds.find((item) => item.id === worldId);
+  if (!world) return;
+  const confirmed = await askUser({
+    title: "Mover para a lixeira",
+    message: `Mover o mundo “${world.name}” para a lixeira? Você poderá restaurá-lo depois.`,
+    withInput: false,
+    confirmText: "Mover",
+  });
+  if (!confirmed) return;
+  const response = await fetch(`/api/worlds/${worldId}`, { method: "DELETE" });
+  if (!response.ok) return;
+  worlds = worlds.filter((item) => item.id !== worldId);
+  if (currentWorld && currentWorld.id === worldId) {
+    currentWorld = null;
+    showView("worlds");
+  }
+  renderWorldCards();
+  renderLibrary();
+  if (!trashSection.classList.contains("hidden")) loadTrash();
+}
+
+function toggleTrash() {
+  const hidden = trashSection.classList.toggle("hidden");
+  document.getElementById("btn-toggle-trash").classList.toggle("active", !hidden);
+  if (!hidden) loadTrash();
+}
+
+async function loadTrash() {
+  trashGrid.innerHTML = '<div class="inspector-empty">Carregando…</div>';
+  const response = await fetch("/api/worlds/trash");
+  if (!response.ok) {
+    trashGrid.innerHTML = '<div class="inspector-empty">Não foi possível carregar a lixeira.</div>';
+    return;
+  }
+  const trashed = await response.json();
+  if (!trashed.length) {
+    trashGrid.innerHTML = '<div class="inspector-empty">A lixeira está vazia.</div>';
+    return;
+  }
+  trashGrid.innerHTML = trashed.map((world) => `
+    <div class="trash-item">
+      <span class="world-icon">${isImageIcon(world.icon) ? `<img src="${escapeAttribute(world.icon)}" alt="">` : escapeHtml(world.icon || "🌍")}</span>
+      <div class="trash-info">
+        <strong>${escapeHtml(world.name)}</strong>
+        <small>${world.trashed_at ? `Excluído em ${escapeHtml(formatShareDate(world.trashed_at))}` : escapeHtml(world.description || "Sem descrição")}</small>
+      </div>
+      <div class="trash-actions">
+        <button class="btn btn-small" type="button" data-restore-world-id="${escapeHtml(world.id)}">Restaurar</button>
+        <button class="btn btn-danger btn-small" type="button" data-purge-world-id="${escapeHtml(world.id)}">Excluir de vez</button>
+      </div>
+    </div>`).join("");
+  trashGrid.querySelectorAll("[data-restore-world-id]").forEach((button) => {
+    button.addEventListener("click", () => restoreWorld(button.dataset.restoreWorldId));
+  });
+  trashGrid.querySelectorAll("[data-purge-world-id]").forEach((button) => {
+    button.addEventListener("click", () => purgeWorld(button.dataset.purgeWorldId));
+  });
+}
+
+async function restoreWorld(worldId) {
+  const response = await fetch(`/api/worlds/${worldId}/restore`, { method: "POST" });
+  if (!response.ok) return;
+  await loadWorlds();
+  loadTrash();
+}
+
+async function purgeWorld(worldId) {
+  const confirmed = await askUser({
+    title: "Excluir de vez",
+    message: "Excluir este mundo permanentemente? Não será possível recuperar.",
+    withInput: false,
+    confirmText: "Excluir",
+  });
+  if (!confirmed) return;
+  const response = await fetch(`/api/worlds/${worldId}/purge`, { method: "DELETE" });
+  if (!response.ok) return;
+  loadTrash();
+}
+
+function canRefreshWorldsInBackground() {
+  if (document.hidden) return false;
+  if (document.querySelector("dialog[open]")) return false;
+  if (!worldDetail.classList.contains("hidden")) return false;
+  return true;
+}
+
+async function refreshWorldsInBackground() {
+  if (!canRefreshWorldsInBackground()) return;
+  try {
+    const response = await fetch("/api/worlds");
+    if (!response.ok) return;
+    const fresh = await response.json();
+    if (JSON.stringify(fresh) === JSON.stringify(worlds)) return;
+    worlds = fresh;
+    renderWorldCards();
+    renderLibrary();
+    if (!trashSection.classList.contains("hidden")) loadTrash();
+  } catch (error) {
+    return;
+  }
+}
+
+setInterval(refreshWorldsInBackground, WORLD_REFRESH_MS);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshWorldsInBackground();
+});
 
 function libraryEntries() {
   return (window.LIBRARIES || []).flatMap((library) =>
@@ -2004,19 +2121,55 @@ async function addListFromPrompt() {
   if (name) addNode("list", name, { items: [] });
 }
 
-async function deleteCurrentWorld() {
+async function openHistoryDialog() {
+  if (!currentWorld) return;
+  historyList.innerHTML = '<div class="inspector-empty">Carregando…</div>';
+  historyDialog.showModal();
+  const response = await fetch(`/api/worlds/${currentWorld.id}/history`);
+  if (!response.ok) {
+    historyList.innerHTML = '<div class="inspector-empty">Não foi possível carregar o histórico.</div>';
+    return;
+  }
+  const entries = await response.json();
+  if (!entries.length) {
+    historyList.innerHTML = '<div class="inspector-empty">Nenhuma versão salva ainda. Uma versão é guardada a cada poucos minutos de edição.</div>';
+    return;
+  }
+  historyList.innerHTML = entries.map((entry) => `
+    <div class="history-item">
+      <div>
+        <strong>${escapeHtml(formatShareDate(entry.at))}</strong>
+        <small>${escapeHtml(entry.name || "Mundo sem nome")} · ${entry.nodes} pontos · ${entry.links} conexões</small>
+      </div>
+      <button class="btn btn-small" type="button" data-history-version-id="${escapeHtml(entry.id)}">Restaurar</button>
+    </div>`).join("");
+  historyList.querySelectorAll("[data-history-version-id]").forEach((button) => {
+    button.addEventListener("click", () => restoreHistoryVersion(button.dataset.historyVersionId));
+  });
+}
+
+async function restoreHistoryVersion(versionId) {
+  if (!currentWorld) return;
   const confirmed = await askUser({
-    title: "Excluir mundo",
-    message: `Excluir o mundo “${currentWorld.name}”?`,
+    title: "Restaurar versão",
+    message: "Restaurar esta versão do mundo? O estado atual continuará no histórico.",
     withInput: false,
-    confirmText: "Excluir",
+    confirmText: "Restaurar",
   });
   if (!confirmed) return;
-  await fetch(`/api/worlds/${currentWorld.id}`, { method: "DELETE" });
-  worlds = worlds.filter((world) => world.id !== currentWorld.id);
-  currentWorld = null;
+  const response = await fetch(`/api/worlds/${currentWorld.id}/history/${versionId}/restore`, { method: "POST" });
+  if (!response.ok) return;
+  const world = await response.json();
+  currentWorld = world;
+  worlds = worlds.map((item) => (item.id === world.id ? world : item));
+  selectedNodeId = null;
+  selectedNodeIds = new Set();
+  selectedLinkKey = null;
+  document.getElementById("detail-title").textContent = world.name;
+  renderWorldCanvas();
   renderWorldCards();
-  showView("worlds");
+  renderLibrary();
+  historyDialog.close();
 }
 
 function clampInspectorWidth(width) {
@@ -2448,7 +2601,9 @@ document.getElementById("btn-cancel-world").addEventListener("click", () => {
   editingWorldId = null;
 });
 document.getElementById("world-form").addEventListener("submit", submitWorld);
-document.getElementById("btn-delete-world").addEventListener("click", deleteCurrentWorld);
+document.getElementById("btn-toggle-trash").addEventListener("click", toggleTrash);
+document.getElementById("btn-history-world").addEventListener("click", openHistoryDialog);
+document.getElementById("btn-close-history").addEventListener("click", () => historyDialog.close());
 document.getElementById("btn-share-world").addEventListener("click", openShareDialog);
 document.getElementById("share-form").addEventListener("submit", saveShare);
 document.getElementById("btn-copy-share-link").addEventListener("click", copyShareLink);

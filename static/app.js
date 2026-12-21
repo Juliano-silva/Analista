@@ -12,9 +12,7 @@
   CRAWL_GAP_Y,
   CRAWL_COLUMNS,
   MIN_NODE_WIDTH,
-  MAX_NODE_WIDTH,
   MIN_NODE_HEIGHT,
-  MAX_NODE_HEIGHT,
   NODE_WIDTH_STEP,
   NODE_WIDTH_WHEEL_STEP,
   CANVAS_DOT_SIZE,
@@ -52,6 +50,8 @@ const worldWires = document.getElementById("world-wires");
 const canvasZoomLevel = document.getElementById("canvas-zoom-level");
 const buttonZoomIn = document.getElementById("btn-zoom-in");
 const buttonZoomOut = document.getElementById("btn-zoom-out");
+const taskFilter = document.getElementById("task-filter");
+const taskFilterSummary = document.getElementById("task-filter-summary");
 const worldInspector = document.getElementById("world-inspector");
 const detailLayout = document.querySelector(".detail-layout");
 const inspectorResizer = document.getElementById("inspector-resizer");
@@ -104,6 +104,7 @@ let viewportSaveTimer = null;
 let nodeClipboard = [];
 let copiedNodeText = "";
 let shareInfo = null;
+let listFilter = "all";
 
 function linkKey(aId, bId) {
   return [aId, bId].sort().join("|");
@@ -1322,13 +1323,13 @@ async function saveCurrentWorld() {
 
 function clampNodeWidth(value) {
   const width = Number(value) || 150;
-  return Math.min(MAX_NODE_WIDTH, Math.max(MIN_NODE_WIDTH, width));
+  return Math.max(MIN_NODE_WIDTH, width);
 }
 
 function clampNodeHeight(value) {
   if (value === undefined || value === null || value === "") return null;
   const height = Number(value) || MIN_NODE_HEIGHT;
-  return Math.min(MAX_NODE_HEIGHT, Math.max(MIN_NODE_HEIGHT, height));
+  return Math.max(MIN_NODE_HEIGHT, height);
 }
 
 function clampFontSize(value) {
@@ -1404,6 +1405,7 @@ function renderWorldCanvas() {
   });
 
   for (const node of currentWorld.nodes) {
+    if (!listMatchesFilter(node)) continue;
     const el = document.createElement("div");
     el.className = "world-node";
     el.dataset.id = node.id;
@@ -1416,7 +1418,10 @@ function renderWorldCanvas() {
     const hasVisual = Boolean(imageUrl || media || textSource || webUrl);
     el.style.width = `${nodeWidth(node)}px`;
     const nodeHeight = clampNodeHeight(node.height);
-    if (nodeHeight) el.style.height = `${nodeHeight}px`;
+    if (nodeHeight) {
+      if (node.type === "list") el.style.minHeight = `${nodeHeight}px`;
+      else el.style.height = `${nodeHeight}px`;
+    }
     el.classList.toggle("selected", selectedNodeIds.has(node.id));
     el.classList.toggle("linking", node.id === linkingFrom);
     el.classList.toggle("connection-target", connectionMode && node.id !== linkingFrom);
@@ -1455,7 +1460,7 @@ function renderWorldCanvas() {
         ? `${mediaMarkup}<span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`
         : `
         <span class="world-node-name${node.type === "note" ? " editable" : ""}">${node.type === "note" ? renderMarkdown(node.name) : escapeHtml(node.name)}</span>
-        ${node.type === "list" ? renderListItems(node) : ""}
+        ${node.type === "list" ? renderListItems(node) + listProgress(node) : ""}
         <span class="node-resize" title="Arrastar para redimensionar" aria-hidden="true"></span>`;
     if (imageUrl && nodeHeight) {
       el.querySelector(".world-node-image").style.height = "100%";
@@ -1512,6 +1517,7 @@ function renderWorldCanvas() {
   }
   drawWorldWires();
   renderInspector();
+  renderTaskFilterBar();
 }
 
 function updateSelectionUI() {
@@ -1546,7 +1552,48 @@ function listProgress(node) {
   const items = Array.isArray(node.items) ? node.items : [];
   if (!items.length) return "";
   const done = items.filter((item) => item.done).length;
-  return `<small class="world-node-progress">${done}/${items.length} concluído(s)</small>`;
+  const percent = Math.round((done / items.length) * 100);
+  return `<div class="node-list-progress" title="${done} de ${items.length} itens concluídos">
+    <span class="node-list-progress-bar"><i style="width: ${percent}%"></i></span>
+    <small class="world-node-progress">${done}/${items.length}</small>
+  </div>`;
+}
+
+function listStats() {
+  const lists = currentWorld.nodes.filter((node) => node.type === "list");
+  let doneLists = 0;
+  let pendingLists = 0;
+  let doneItems = 0;
+  let totalItems = 0;
+  for (const node of lists) {
+    const items = Array.isArray(node.items) ? node.items : [];
+    const done = items.filter((item) => item.done).length;
+    doneItems += done;
+    totalItems += items.length;
+    if (items.length && done === items.length) doneLists += 1;
+    else pendingLists += 1;
+  }
+  return { lists: lists.length, doneLists, pendingLists, doneItems, totalItems };
+}
+
+function listMatchesFilter(node) {
+  if (node.type !== "list" || listFilter === "all") return true;
+  const items = Array.isArray(node.items) ? node.items : [];
+  const done = items.filter((item) => item.done).length;
+  const complete = items.length > 0 && done === items.length;
+  return listFilter === "done" ? complete : !complete;
+}
+
+function renderTaskFilterBar() {
+  if (!taskFilter || !currentWorld) return;
+  const stats = listStats();
+  taskFilter.classList.toggle("hidden", stats.lists === 0);
+  if (taskFilterSummary) {
+    taskFilterSummary.innerHTML = `☑️ ${stats.doneLists} concluída(s) · ${stats.pendingLists} pendente(s) · ${stats.doneItems}/${stats.totalItems} itens`;
+  }
+  taskFilter.querySelectorAll("[data-task-filter]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.taskFilter === listFilter);
+  });
 }
 
 function renderListItems(node) {
@@ -1805,6 +1852,7 @@ function renderInspector() {
               <input type="checkbox" data-list-toggle="${index}" ${item.done ? "checked" : ""}>
               <span class="${item.done ? "is-done" : ""}">${escapeHtml(item.text)}</span>
             </label>
+            <button class="btn btn-ghost btn-small" type="button" data-list-edit="${index}" aria-label="Editar item" title="Editar item">✎</button>
             <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
           </div>`).join("") || '<div class="inspector-empty">Nenhum item</div>'}
       </div>
@@ -1869,6 +1917,9 @@ function renderInspector() {
         renderWorldCanvas();
       });
     });
+    worldInspector.querySelectorAll("[data-list-edit]").forEach((button) => {
+      button.addEventListener("click", () => startListEdit(node, Number(button.dataset.listEdit)));
+    });
     worldInspector.querySelectorAll("[data-list-remove]").forEach((button) => {
       button.addEventListener("click", () => {
         node.items.splice(Number(button.dataset.listRemove), 1);
@@ -1901,6 +1952,53 @@ function renderInspector() {
   const biggerButton = document.getElementById("btn-node-bigger");
   if (biggerButton) biggerButton.addEventListener("click", () => resizeNode(node, NODE_WIDTH_STEP));
   document.getElementById("btn-remove-node").addEventListener("click", removeSelected);
+}
+
+function startListEdit(node, index) {
+  const item = Array.isArray(node.items) ? node.items[index] : null;
+  const row = worldInspector.querySelector(`[data-list-edit="${index}"]`)?.closest(".list-item-row");
+  if (!item || !row) return;
+  row.innerHTML = `
+    <input class="list-item-edit-input" type="text" value="${escapeAttribute(item.text)}" aria-label="Editar item">
+    <button class="btn btn-ghost btn-small" type="button" data-list-edit-save aria-label="Salvar item">✓</button>
+    <button class="btn btn-ghost btn-small" type="button" data-list-edit-cancel aria-label="Cancelar edição">✕</button>`;
+  const input = row.querySelector(".list-item-edit-input");
+  input.focus();
+  input.select();
+  let cancelled = false;
+  input.addEventListener("blur", () => {
+    if (cancelled) {
+      setTimeout(renderInspector, 0);
+      return;
+    }
+    const text = input.value.trim();
+    if (!text) {
+      setTimeout(renderInspector, 0);
+      return;
+    }
+    item.text = text;
+    saveCurrentWorld();
+    setTimeout(renderWorldCanvas, 0);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      input.blur();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelled = true;
+      input.blur();
+    }
+  });
+  row.querySelector("[data-list-edit-save]").addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    input.blur();
+  });
+  row.querySelector("[data-list-edit-cancel]").addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    cancelled = true;
+    input.blur();
+  });
 }
 
 function renderMultiInspector(nodes) {
@@ -2074,7 +2172,8 @@ function startNodeResize(event, node, el) {
     node.width = clampNodeWidth(startWidth + (moveEvent.clientX - startX) / canvasZoom);
     node.height = clampNodeHeight(startHeight + (moveEvent.clientY - startY) / canvasZoom);
     el.style.width = `${node.width}px`;
-    el.style.height = `${node.height}px`;
+    if (node.type === "list") el.style.minHeight = `${node.height}px`;
+    else el.style.height = `${node.height}px`;
     const image = el.querySelector(".world-node-image");
     if (image) image.style.height = "100%";
     drawWorldWires();
@@ -2722,6 +2821,19 @@ document.getElementById("btn-export-jpg").addEventListener("click", (event) => r
 document.getElementById("btn-export-pdf").addEventListener("click", (event) => runExport(event.currentTarget, exportWorldPdf));
 buttonZoomIn.addEventListener("click", () => setCanvasZoom(canvasZoom + CANVAS_ZOOM_STEP));
 buttonZoomOut.addEventListener("click", () => setCanvasZoom(canvasZoom - CANVAS_ZOOM_STEP));
+document.querySelectorAll("[data-task-filter]").forEach((button) => {
+  button.addEventListener("click", () => {
+    listFilter = button.dataset.taskFilter;
+    if (selectedNodeId && currentWorld) {
+      const selected = currentWorld.nodes.find((node) => node.id === selectedNodeId);
+      if (selected && !listMatchesFilter(selected)) {
+        selectedNodeId = null;
+        selectedNodeIds = new Set();
+      }
+    }
+    if (currentWorld) renderWorldCanvas();
+  });
+});
 document.getElementById("btn-add-note").addEventListener("click", addNoteFromPrompt);
 document.getElementById("btn-add-list").addEventListener("click", addListFromPrompt);
 document.getElementById("btn-shortcuts").addEventListener("click", () => document.getElementById("shortcuts-dialog").showModal());

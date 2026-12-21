@@ -13,9 +13,7 @@ const MAX_CANVAS_ZOOM = 2;
 const CANVAS_ZOOM_STEP = 0.1;
 const CANVAS_DOT_SIZE = 24;
 const MIN_NODE_WIDTH = 120;
-const MAX_NODE_WIDTH = 640;
 const MIN_NODE_HEIGHT = 80;
-const MAX_NODE_HEIGHT = 640;
 const MIN_FONT_SIZE = 8;
 const MAX_FONT_SIZE = 48;
 const DEFAULT_FONT_SIZE = 12;
@@ -142,13 +140,13 @@ function handleWheel(event) {
 
 function clampNodeWidth(value) {
   const width = Number(value) || 150;
-  return Math.min(MAX_NODE_WIDTH, Math.max(MIN_NODE_WIDTH, width));
+  return Math.max(MIN_NODE_WIDTH, width);
 }
 
 function clampNodeHeight(value) {
   if (value === undefined || value === null || value === "") return null;
   const height = Number(value) || MIN_NODE_HEIGHT;
-  return Math.min(MAX_NODE_HEIGHT, Math.max(MIN_NODE_HEIGHT, height));
+  return Math.max(MIN_NODE_HEIGHT, height);
 }
 
 function clampFontSize(value) {
@@ -182,13 +180,19 @@ function webHost(url) {
 function renderListItems(node) {
   const items = Array.isArray(node.items) ? node.items : [];
   if (!items.length) return '<div class="node-list-empty">Lista vazia</div>';
+  const done = items.filter((item) => item.done).length;
+  const percent = Math.round((done / items.length) * 100);
   return `<ul class="node-list">
     ${items.map((item, index) => `
       <li class="node-list-item${item.done ? " is-done" : ""}">
         <input type="checkbox" data-node-list-toggle="${index}" ${item.done ? "checked" : ""} ${editable ? "" : "disabled"}>
         <span>${inlineMarkdown(item.text)}</span>
       </li>`).join("")}
-  </ul>`;
+  </ul>
+  <div class="node-list-progress" title="${done} de ${items.length} itens concluídos">
+    <span class="node-list-progress-bar"><i style="width: ${percent}%"></i></span>
+    <small class="world-node-progress">${done}/${items.length}</small>
+  </div>`;
 }
 
 function render() {
@@ -203,7 +207,10 @@ function render() {
     const webUrl = nodeWebUrl(node);
     el.style.width = `${clampNodeWidth(node.width || (imageUrl ? 320 : webUrl ? 360 : 150))}px`;
     const height = clampNodeHeight(node.height);
-    if (height) el.style.height = `${height}px`;
+    if (height) {
+      if (node.type === "list") el.style.minHeight = `${height}px`;
+      else el.style.height = `${height}px`;
+    }
     el.classList.toggle("selected", node.id === selectedNodeId);
     el.classList.toggle("has-image", Boolean(imageUrl));
     el.classList.toggle("has-media", Boolean(webUrl));

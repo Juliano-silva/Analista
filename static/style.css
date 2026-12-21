@@ -816,6 +816,40 @@ body.is-resizing-inspector {
   font-size: 12px;
 }
 
+.canvas-task-filter {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 240px);
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(11, 13, 18, .88);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.task-filter-summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-filter-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.canvas-task-filter .btn.active {
+  border-color: var(--primary);
+  color: var(--text);
+  background: var(--panel-2);
+}
+
 .canvas-footer {
   position: absolute;
   left: 50%;
@@ -1115,6 +1149,34 @@ body.is-resizing-inspector {
   font-size: 10px;
 }
 
+.node-list-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.node-list-progress .world-node-progress {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.node-list-progress-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+
+.node-list-progress-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
 .node-list {
   list-style: none;
   margin: 0;
@@ -1162,6 +1224,22 @@ body.is-resizing-inspector {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.list-item-edit-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 6px;
+  color: var(--text);
+  background: #0f1219;
+  font-size: 12px;
+  outline: none;
+}
+
+.list-item-edit-input:focus {
+  border-color: var(--primary);
 }
 
 .list-item-check {

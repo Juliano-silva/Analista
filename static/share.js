@@ -177,17 +177,36 @@ function webHost(url) {
   }
 }
 
+function listItemGroups(node) {
+  const items = Array.isArray(node.items) ? node.items : [];
+  const groups = [];
+  const bySection = new Map();
+  items.forEach((item, index) => {
+    const section = String(item.section || "").trim();
+    if (!bySection.has(section)) {
+      const group = { section, entries: [] };
+      bySection.set(section, group);
+      groups.push(group);
+    }
+    bySection.get(section).entries.push({ item, index });
+  });
+  return groups;
+}
+
 function renderListItems(node) {
   const items = Array.isArray(node.items) ? node.items : [];
   if (!items.length) return '<div class="node-list-empty">Lista vazia</div>';
   const done = items.filter((item) => item.done).length;
   const percent = Math.round((done / items.length) * 100);
   return `<ul class="node-list">
-    ${items.map((item, index) => `
-      <li class="node-list-item${item.done ? " is-done" : ""}">
-        <input type="checkbox" data-node-list-toggle="${index}" ${item.done ? "checked" : ""} ${editable ? "" : "disabled"}>
-        <span>${inlineMarkdown(item.text)}</span>
-      </li>`).join("")}
+    ${listItemGroups(node).map((group) => `
+      ${group.section ? `<li class="node-list-section">${escapeHtml(group.section)}</li>` : ""}
+      ${group.entries.map(({ item, index }) => `
+        <li class="node-list-item${item.done ? " is-done" : ""}">
+          <input type="checkbox" data-node-list-toggle="${index}" ${item.done ? "checked" : ""} ${editable ? "" : "disabled"}>
+          <span>${inlineMarkdown(item.text)}</span>
+        </li>`).join("")}
+    `).join("")}
   </ul>
   <div class="node-list-progress" title="${done} de ${items.length} itens concluídos">
     <span class="node-list-progress-bar"><i style="width: ${percent}%"></i></span>

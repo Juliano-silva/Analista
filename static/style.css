@@ -1208,6 +1208,19 @@ body.is-resizing-inspector {
   text-decoration: line-through;
 }
 
+.node-list-section {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.node-list-section:first-child {
+  margin-top: 0;
+}
+
 .node-list-empty {
   color: var(--muted);
   font-size: 10px;
@@ -1216,14 +1229,73 @@ body.is-resizing-inspector {
 
 .list-items {
   display: grid;
-  gap: 4px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
-.list-item-row {
+.list-section {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.list-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.list-section-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.list-section-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.list-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.list-item-section {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+  color: var(--muted);
+  background: #0f1219;
+  font-size: 11px;
+  outline: none;
+}
+
+.list-item-section:focus {
+  border-color: var(--primary);
+}
+
+.inspector-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspector-heading-row h4 {
+  margin: 0;
 }
 
 .list-item-edit-input {
@@ -1257,18 +1329,25 @@ body.is-resizing-inspector {
   accent-color: var(--primary);
 }
 
+.list-item-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .list-item-check .is-done {
   color: var(--muted);
   text-decoration: line-through;
 }
 
 .list-add-form {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   margin-bottom: 16px;
 }
 
 .list-add-form input {
+  grid-column: 1 / -1;
   flex: 1;
   min-width: 0;
   border: 1px solid var(--line);
@@ -1280,7 +1359,19 @@ body.is-resizing-inspector {
   font-size: 12px;
 }
 
-.list-add-form input:focus {
+.list-add-form select {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 6px;
+  color: var(--text);
+  background: #0f1219;
+  outline: none;
+  font-size: 12px;
+}
+
+.list-add-form input:focus,
+.list-add-form select:focus {
   border-color: var(--primary);
 }
 

@@ -1596,16 +1596,83 @@ function renderTaskFilterBar() {
   });
 }
 
+function listItemGroups(node) {
+  const items = Array.isArray(node.items) ? node.items : [];
+  const groups = [];
+  const bySection = new Map();
+  items.forEach((item, index) => {
+    const section = String(item.section || "").trim();
+    if (!bySection.has(section)) {
+      const group = { section, entries: [] };
+      bySection.set(section, group);
+      groups.push(group);
+    }
+    bySection.get(section).entries.push({ item, index });
+  });
+  return groups;
+}
+
+function listSectionNames(node) {
+  return listItemGroups(node).map((group) => group.section).filter(Boolean);
+}
+
+function listItemsAsText(node) {
+  return listItemGroups(node)
+    .map((group) => [
+      ...(group.section ? [group.section] : []),
+      ...group.entries.map(({ item }) => `${item.done ? "[x]" : "[ ]"} ${item.text}`),
+    ].join("\n"))
+    .filter(Boolean)
+    .join("\n");
+}
+
+function listContentAsText(node) {
+  return [node.name, listItemsAsText(node)].filter(Boolean).join("\n");
+}
+
 function renderListItems(node) {
   const items = Array.isArray(node.items) ? node.items : [];
   if (!items.length) return '<div class="node-list-empty">Lista vazia</div>';
   return `<ul class="node-list">
-    ${items.map((item, index) => `
-      <li class="node-list-item${item.done ? " is-done" : ""}">
-        <input type="checkbox" data-node-list-toggle="${index}" ${item.done ? "checked" : ""}>
-        <span>${inlineMarkdown(item.text)}</span>
-      </li>`).join("")}
+    ${listItemGroups(node).map((group) => `
+      ${group.section ? `<li class="node-list-section">${escapeHtml(group.section)}</li>` : ""}
+      ${group.entries.map(({ item, index }) => `
+        <li class="node-list-item${item.done ? " is-done" : ""}">
+          <input type="checkbox" data-node-list-toggle="${index}" ${item.done ? "checked" : ""}>
+          <span>${inlineMarkdown(item.text)}</span>
+        </li>`).join("")}
+    `).join("")}
   </ul>`;
+}
+
+function renderInspectorListItems(node) {
+  const groups = listItemGroups(node);
+  if (!groups.length) return '<div class="inspector-empty">Nenhum item</div>';
+  const sections = listSectionNames(node);
+  const hasSections = sections.length > 0;
+  return groups.map((group) => `
+    <div class="list-section">
+      ${(group.section || hasSections) ? `<div class="list-section-heading">
+        <span class="list-section-name">${escapeHtml(group.section || "Sem seção")}</span>
+        ${group.section ? `
+          <button class="btn btn-ghost btn-small" type="button" data-list-section-rename="${escapeAttribute(group.section)}" aria-label="Renomear seção" title="Renomear seção">✎</button>
+          <button class="btn btn-ghost btn-small" type="button" data-list-section-remove="${escapeAttribute(group.section)}" aria-label="Remover seção" title="Remover seção">✕</button>` : ""}
+      </div>` : ""}
+      ${group.entries.map(({ item, index }) => `
+        <div class="list-item-row">
+          <label class="list-item-check">
+            <input type="checkbox" data-list-toggle="${index}" ${item.done ? "checked" : ""}>
+            <span class="${item.done ? "is-done" : ""}">${escapeHtml(item.text)}</span>
+          </label>
+          <button class="btn btn-ghost btn-small" type="button" data-list-edit="${index}" aria-label="Editar item" title="Editar item">✎</button>
+          <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
+          <select class="list-item-section" data-list-section="${index}" aria-label="Mover item para uma seção" title="Mover para uma seção">
+            <option value="">Sem seção</option>
+            ${sections.map((section) => `<option value="${escapeAttribute(section)}"${String(item.section || "").trim() === section ? " selected" : ""}>${escapeHtml(section)}</option>`).join("")}
+            <option value="__new__">+ Nova seção…</option>
+          </select>
+        </div>`).join("")}
+    </div>`).join("");
 }
 
 function handleNodeClick(id, event = null) {
@@ -1844,20 +1911,20 @@ function renderInspector() {
       <button class="btn btn-small" id="btn-node-bigger" type="button" aria-label="Aumentar card">+</button>
     </div>
     ${node.type === "list" ? `
-      <h4>Itens da lista</h4>
+      <div class="inspector-heading-row">
+        <h4>Itens da lista</h4>
+        <button class="btn btn-ghost btn-small" id="btn-copy-list-items" type="button" title="Copiar todos os itens da lista">Copiar tudo</button>
+      </div>
       <div class="list-items">
-        ${listItems.map((item, index) => `
-          <div class="list-item-row">
-            <label class="list-item-check">
-              <input type="checkbox" data-list-toggle="${index}" ${item.done ? "checked" : ""}>
-              <span class="${item.done ? "is-done" : ""}">${escapeHtml(item.text)}</span>
-            </label>
-            <button class="btn btn-ghost btn-small" type="button" data-list-edit="${index}" aria-label="Editar item" title="Editar item">✎</button>
-            <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
-          </div>`).join("") || '<div class="inspector-empty">Nenhum item</div>'}
+        ${renderInspectorListItems(node)}
       </div>
       <form class="list-add-form" id="list-add-form">
         <input type="text" id="list-new-item" placeholder="Novo item" required>
+        <select id="list-new-item-section" aria-label="Seção do novo item">
+          <option value="">Sem seção</option>
+          ${listSectionNames(node).map((section) => `<option value="${escapeAttribute(section)}">${escapeHtml(section)}</option>`).join("")}
+          <option value="__new__">+ Nova seção…</option>
+        </select>
         <button class="btn btn-primary btn-small" type="submit">Adicionar</button>
       </form>` : ""}
     <h4>Conexões (${connections.length})</h4>
@@ -1927,12 +1994,70 @@ function renderInspector() {
         renderWorldCanvas();
       });
     });
-    document.getElementById("list-add-form").addEventListener("submit", (event) => {
+    worldInspector.querySelectorAll("[data-list-section]").forEach((select) => {
+      select.addEventListener("change", async () => {
+        const item = node.items[Number(select.dataset.listSection)];
+        if (!item) return;
+        let section = select.value;
+        if (section === "__new__") {
+          section = (await askUser({ title: "Nova seção", label: "Nome da seção", confirmText: "Criar seção" })) || "";
+          if (!section) {
+            renderInspector();
+            return;
+          }
+        }
+        if (section) item.section = section;
+        else delete item.section;
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+    });
+    worldInspector.querySelectorAll("[data-list-section-rename]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const previous = button.dataset.listSectionRename;
+        const name = await askUser({ title: "Renomear seção", label: "Nome da seção", value: previous, confirmText: "Renomear" });
+        if (!name || name === previous) return;
+        node.items.forEach((item) => {
+          if (String(item.section || "").trim() === previous) item.section = name;
+        });
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+    });
+    worldInspector.querySelectorAll("[data-list-section-remove]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const section = button.dataset.listSectionRemove;
+        const confirmed = await askUser({
+          title: "Remover seção",
+          message: `Os itens de "${section}" voltam para "Sem seção".`,
+          withInput: false,
+          confirmText: "Remover",
+        });
+        if (!confirmed) return;
+        node.items.forEach((item) => {
+          if (String(item.section || "").trim() === section) delete item.section;
+        });
+        saveCurrentWorld();
+        renderWorldCanvas();
+      });
+    });
+    document.getElementById("btn-copy-list-items")?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      if (!(await copyText(listContentAsText(node)))) return;
+      button.textContent = "Copiado!";
+      setTimeout(() => { button.textContent = "Copiar tudo"; }, 1500);
+    });
+    document.getElementById("list-add-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const input = document.getElementById("list-new-item");
       const text = input.value.trim();
       if (!text) return;
-      node.items.push({ text, done: false });
+      let section = document.getElementById("list-new-item-section").value;
+      if (section === "__new__") {
+        section = (await askUser({ title: "Nova seção", label: "Nome da seção", confirmText: "Criar seção" })) || "";
+        if (!section) return;
+      }
+      node.items.push(section ? { text, done: false, section } : { text, done: false });
       saveCurrentWorld();
       renderWorldCanvas();
     });
@@ -2226,10 +2351,36 @@ function selectedNodes() {
 function nodesTextContent(nodes) {
   return nodes.map((node) => {
     if (node.type === "list") {
-      return [node.name, ...(node.items || []).map((item) => `${item.done ? "[x]" : "[ ]"} ${item.text}`)].join("\n");
+      return listContentAsText(node);
     }
     return node.name || "";
   }).filter(Boolean).join("\n\n");
+}
+
+async function copyText(value) {
+  const text = String(value || "");
+  if (!text) return false;
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  document.body.appendChild(field);
+  field.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch (error) {
+    copied = false;
+  }
+  field.remove();
+  return copied;
 }
 
 function copySelectedNodes({ duplicate = false } = {}) {

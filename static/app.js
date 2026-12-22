@@ -82,6 +82,7 @@ let worldIconImage = null;
 let editingWorldId = null;
 
 let worlds = [];
+let savedSections = [];
 let currentWorld = null;
 let selectedNodeId = null;
 let selectedNodeIds = new Set();
@@ -768,6 +769,80 @@ async function loadLibraries() {
   if (!response.ok) return;
   window.LIBRARIES = await response.json();
   renderLibrary();
+}
+
+async function loadSections() {
+  try {
+    const response = await fetch("/api/sections");
+    if (!response.ok) return;
+    const result = await response.json();
+    savedSections = Array.isArray(result) ? result : [];
+  } catch (error) {
+    savedSections = [];
+  }
+}
+
+function savedSectionNames() {
+  return savedSections.map((section) => String(section.name || "").trim()).filter(Boolean);
+}
+
+function availableSectionNames(node) {
+  return [...new Set([...listSectionNames(node), ...savedSectionNames()])];
+}
+
+async function createSavedSection(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return null;
+  const existing = savedSections.find((section) => section.name === clean);
+  if (existing) return existing;
+  try {
+    const response = await fetch("/api/sections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: clean }),
+    });
+    if (!response.ok) return null;
+    const section = await response.json();
+    savedSections.push(section);
+    return section;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function renameSavedSection(previous, name) {
+  const clean = String(name || "").trim();
+  if (!clean) return;
+  const section = savedSections.find((item) => item.name === previous);
+  if (!section) {
+    await createSavedSection(clean);
+    return;
+  }
+  try {
+    const response = await fetch(`/api/sections/${encodeURIComponent(section.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: clean }),
+    });
+    if (!response.ok) return;
+    const updated = await response.json();
+    savedSections = savedSections
+      .filter((item) => item.id !== updated.id && item.name !== updated.name)
+      .concat(updated);
+  } catch (error) {
+    // mantém o cache local como está
+  }
+}
+
+async function removeSavedSection(name) {
+  const section = savedSections.find((item) => item.name === name);
+  if (!section) return;
+  savedSections = savedSections.filter((item) => item.id !== section.id);
+  try {
+    await fetch(`/api/sections/${encodeURIComponent(section.id)}`, { method: "DELETE" });
+  } catch (error) {
+    savedSections.push(section);
+  }
 }
 
 const MIME_EXTENSIONS = {
@@ -1648,8 +1723,8 @@ function renderListItems(node) {
 function renderInspectorListItems(node) {
   const groups = listItemGroups(node);
   if (!groups.length) return '<div class="inspector-empty">Nenhum item</div>';
-  const sections = listSectionNames(node);
-  const hasSections = sections.length > 0;
+  const sectionNames = availableSectionNames(node);
+  const hasSections = sectionNames.length > 0;
   return groups.map((group) => `
     <div class="list-section">
       ${(group.section || hasSections) ? `<div class="list-section-heading">
@@ -1665,12 +1740,12 @@ function renderInspectorListItems(node) {
             <span class="${item.done ? "is-done" : ""}">${escapeHtml(item.text)}</span>
           </label>
           <button class="btn btn-ghost btn-small" type="button" data-list-edit="${index}" aria-label="Editar item" title="Editar item">✎</button>
-          <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
           <select class="list-item-section" data-list-section="${index}" aria-label="Mover item para uma seção" title="Mover para uma seção">
             <option value="">Sem seção</option>
-            ${sections.map((section) => `<option value="${escapeAttribute(section)}"${String(item.section || "").trim() === section ? " selected" : ""}>${escapeHtml(section)}</option>`).join("")}
+            ${sectionNames.map((section) => `<option value="${escapeAttribute(section)}"${String(item.section || "").trim() === section ? " selected" : ""}>${escapeHtml(section)}</option>`).join("")}
             <option value="__new__">+ Nova seção…</option>
           </select>
+          <button class="btn btn-ghost btn-small" type="button" data-list-remove="${index}" aria-label="Remover item">✕</button>
         </div>`).join("")}
     </div>`).join("");
 }
@@ -1922,7 +1997,7 @@ function renderInspector() {
         <input type="text" id="list-new-item" placeholder="Novo item" required>
         <select id="list-new-item-section" aria-label="Seção do novo item">
           <option value="">Sem seção</option>
-          ${listSectionNames(node).map((section) => `<option value="${escapeAttribute(section)}">${escapeHtml(section)}</option>`).join("")}
+          ${availableSectionNames(node).map((section) => `<option value="${escapeAttribute(section)}">${escapeHtml(section)}</option>`).join("")}
           <option value="__new__">+ Nova seção…</option>
         </select>
         <button class="btn btn-primary btn-small" type="submit">Adicionar</button>
@@ -1930,6 +2005,7 @@ function renderInspector() {
     <h4>Conexões (${connections.length})</h4>
     ${connections.map((item) => `<div class="inspector-row">${nodeIcon(item)} ${escapeHtml(item.name)}</div>`).join("") || '<div class="inspector-empty">Sem conexões</div>'}
     <div class="inspector-actions">
+      ${node.type === "list" ? '<button class="btn" id="btn-create-section" type="button">Criar seção</button>' : ""}
       <button class="btn" id="btn-connect-node" type="button">Conectar a outro ponto</button>
       <button class="btn btn-danger" id="btn-remove-node" type="button">Remover ponto</button>
     </div>`;
@@ -2005,6 +2081,7 @@ function renderInspector() {
             renderInspector();
             return;
           }
+          await createSavedSection(section);
         }
         if (section) item.section = section;
         else delete item.section;
@@ -2017,6 +2094,7 @@ function renderInspector() {
         const previous = button.dataset.listSectionRename;
         const name = await askUser({ title: "Renomear seção", label: "Nome da seção", value: previous, confirmText: "Renomear" });
         if (!name || name === previous) return;
+        await renameSavedSection(previous, name);
         node.items.forEach((item) => {
           if (String(item.section || "").trim() === previous) item.section = name;
         });
@@ -2034,6 +2112,7 @@ function renderInspector() {
           confirmText: "Remover",
         });
         if (!confirmed) return;
+        await removeSavedSection(section);
         node.items.forEach((item) => {
           if (String(item.section || "").trim() === section) delete item.section;
         });
@@ -2056,12 +2135,19 @@ function renderInspector() {
       if (section === "__new__") {
         section = (await askUser({ title: "Nova seção", label: "Nome da seção", confirmText: "Criar seção" })) || "";
         if (!section) return;
+        await createSavedSection(section);
       }
       node.items.push(section ? { text, done: false, section } : { text, done: false });
       saveCurrentWorld();
       renderWorldCanvas();
     });
   }
+  document.getElementById("btn-create-section")?.addEventListener("click", async () => {
+    const name = await askUser({ title: "Nova seção", label: "Nome da seção", confirmText: "Criar seção" });
+    if (!name) return;
+    await createSavedSection(name);
+    renderInspector();
+  });
   const openNodeFileButton = document.getElementById("btn-open-node-file");
   if (openNodeFileButton) {
     openNodeFileButton.addEventListener("click", () => openNodeFile(node));
@@ -3088,4 +3174,5 @@ if (window.AUTHENTICATED) {
   renderLibrary();
   loadWorlds();
   loadLibraries();
+  loadSections();
 }

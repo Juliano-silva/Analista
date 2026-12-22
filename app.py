@@ -17,6 +17,7 @@ from markupsafe import escape
 
 from models import crawler
 from models import library as library_table
+from models import sections as sections_table
 from models import users as users_table
 from models import worlds as worlds_table
 
@@ -107,6 +108,13 @@ def login_required(view):
         return view(*args, **kwargs)
 
     return wrapped
+
+
+def sync_sections(owner_id):
+    try:
+        sections_table.sync(owner_id)
+    except Exception as error:
+        app.logger.error("Erro ao sincronizar seções: %s", error)
 
 
 @app.route("/")
@@ -209,6 +217,7 @@ def update_world(world_id):
     world = worlds_table.update(current_user_id(), world_id, request.get_json(silent=True) or {})
     if not world:
         return jsonify({"error": "Mundo não encontrado."}), 404
+    sync_sections(current_user_id())
     return jsonify(public_world(world))
 
 
@@ -217,6 +226,7 @@ def update_world(world_id):
 def delete_world(world_id):
     if not worlds_table.delete(current_user_id(), world_id):
         return jsonify({"error": "Mundo não encontrado."}), 404
+    sync_sections(current_user_id())
     return jsonify({"ok": True})
 
 
@@ -226,6 +236,7 @@ def restore_world(world_id):
     world = worlds_table.restore(current_user_id(), world_id)
     if not world:
         return jsonify({"error": "Mundo não encontrado na lixeira."}), 404
+    sync_sections(current_user_id())
     return jsonify(public_world(world))
 
 
@@ -234,6 +245,7 @@ def restore_world(world_id):
 def purge_world(world_id):
     if not worlds_table.purge(current_user_id(), world_id):
         return jsonify({"error": "Mundo não encontrado."}), 404
+    sync_sections(current_user_id())
     return jsonify({"ok": True})
 
 
@@ -252,7 +264,52 @@ def restore_world_history(world_id, version_id):
     world = worlds_table.restore_history(current_user_id(), world_id, version_id)
     if not world:
         return jsonify({"error": "Versão não encontrada."}), 404
+    sync_sections(current_user_id())
     return jsonify(public_world(world))
+
+
+@app.route("/api/sections", methods=["GET"])
+@login_required
+def get_sections():
+    try:
+        return jsonify(sections_table.list_all(current_user_id()))
+    except Exception as error:
+        app.logger.error("Erro ao carregar seções: %s", error)
+        return jsonify({"error": "Não foi possível carregar as seções."}), 500
+
+
+@app.route("/api/sections", methods=["POST"])
+@login_required
+def create_section():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    if not name:
+        return jsonify({"error": "Informe o nome da seção."}), 400
+    section = sections_table.create(current_user_id(), name)
+    if not section:
+        return jsonify({"error": "Não foi possível salvar a seção."}), 500
+    return jsonify(section), 201
+
+
+@app.route("/api/sections/<section_id>", methods=["PUT"])
+@login_required
+def update_section(section_id):
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    if not name:
+        return jsonify({"error": "Informe o nome da seção."}), 400
+    section = sections_table.rename(current_user_id(), section_id, name)
+    if not section:
+        return jsonify({"error": "Seção não encontrada."}), 404
+    return jsonify(section)
+
+
+@app.route("/api/sections/<section_id>", methods=["DELETE"])
+@login_required
+def delete_section(section_id):
+    if not sections_table.delete(current_user_id(), section_id):
+        return jsonify({"error": "Seção não encontrada."}), 404
+    return jsonify({"ok": True})
 
 
 @app.route("/api/crawl", methods=["POST"])
@@ -366,6 +423,7 @@ def update_shared_world(token):
     updated = worlds_table.update(found["owner_id"], found["world"].get("id"), payload)
     if not updated:
         return jsonify({"error": "Mundo não encontrado."}), 404
+    sync_sections(found["owner_id"])
     worlds_table.record_share_visit(token, share_visitor_id(), "edit")
     return jsonify({"ok": True})
 
